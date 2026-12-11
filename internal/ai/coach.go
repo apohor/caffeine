@@ -128,7 +128,12 @@ func (c *Coach) Suggest(ctx context.Context, in CoachInput) (*Suggestion, error)
 // JSON, recent siblings, user rating/note.
 func buildCoachPrompt(in CoachInput) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Current shot: %q on profile %q\n\n", in.Shot.Name, in.Shot.ProfileName)
+	if in.Shot.IsScale() {
+		fmt.Fprintf(&b, "Current shot: %q, recorded with a Bluetooth scale (weight and flow only: no pressure, no profile; var_key must be empty)\n\n", in.Shot.Name)
+	} else {
+		fmt.Fprintf(&b, "Current shot: %q on profile %q\n\n", in.Shot.Name, in.Shot.ProfileName)
+	}
+	b.WriteString(renderShotFacts(in.Shot))
 	if in.ShotRating != nil {
 		fmt.Fprintf(&b, "User rating: %d/5\n", *in.ShotRating)
 	}
@@ -145,7 +150,7 @@ func buildCoachPrompt(in CoachInput) string {
 		_ = json.Unmarshal(in.Shot.Samples, &samples)
 	}
 	metrics := computeMetrics(samples)
-	mb, _ := json.MarshalIndent(metrics, "", "  ")
+	mb, _ := json.MarshalIndent(promptMetrics(metrics, in.Shot.IsScale()), "", "  ")
 	fmt.Fprintf(&b, "\n## Current shot metrics\n%s\n", string(mb))
 
 	if len(in.Shot.Profile) > 0 && string(in.Shot.Profile) != "null" {

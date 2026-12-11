@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1.7
+# The hosted AI shot coach for the iPhone app (cmd/caffeine-coach). It needs no web assets, so it has no node stage.
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+ENV CGO_ENABLED=0
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/caffeine-coach ./cmd/caffeine-coach
+RUN mkdir -p /out/data && chown -R 65532:65532 /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+COPY --from=build /out/caffeine-coach /app/caffeine-coach
+COPY --from=build --chown=nonroot:nonroot /out/data /data
+USER nonroot:nonroot
+EXPOSE 8080
+ENV COACH_DB=/data/coach.db
+VOLUME ["/data"]
+ENTRYPOINT ["/app/caffeine-coach"]
