@@ -1,0 +1,77 @@
+image:
+  # Published by build.yml on a vX.Y.Z tag, next to ghcr.io/apohor/caffeine.
+  repository: ghcr.io/apohor/caffeine-coach
+  # Empty: the chart's appVersion. Pin a version (or a digest via image.digest) in your own values.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# The service checks App Store receipts offline, so these must match the iPhone app and App Store Connect.
+coach:
+  # PRODUCT_BUNDLE_IDENTIFIER in ios/project.yml.
+  bundleId: dev.apohor.caffeine
+  # Production for App Store and TestFlight builds' real purchases; Sandbox for StoreKit sandbox testers.
+  environment: Production
+  # The Pro subscription product ids, comma separated (ios/Caffeine/Store/ProStore.swift).
+  products: dev.apohor.caffeine.pro.monthly,dev.apohor.caffeine.pro.yearly
+  freePerMonth: 5
+  proPerDay: 40
+  # anthropic | openai | gemini. Empty: the first provider whose key is set.
+  aiProvider: anthropic
+  # Optional model overrides, e.g. ANTHROPIC_MODEL. Leave empty for the service's defaults.
+  model: {}
+  #   ANTHROPIC_MODEL: claude-haiku-4-5-20251001
+
+# The AI provider key. Never put it in values: create the Secret yourself (or with ExternalSecrets / SOPS), e.g.
+#   kubectl -n caffeine create secret generic caffeine-coach-ai --from-literal=ANTHROPIC_API_KEY=...
+# Every key of the Secret becomes an environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY).
+existingSecret: caffeine-coach-ai
+
+# Extra plain environment variables.
+extraEnv: []
+
+persistence:
+  enabled: true
+  # k3s: leave empty to use local-path.
+  storageClass: ""
+  size: 1Gi
+  accessModes: [ReadWriteOnce]
+  # Use a PVC you made yourself instead of the chart's.
+  existingClaim: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The iPhone app only talks https, so expose the service through an Ingress with TLS, or a Cloudflare Tunnel to the
+# Service. Only /healthz and /v1/* are served.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  #   cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: coach.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: caffeine-coach-tls
+  #    hosts: [coach.example.com]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: caffeine-coach
+description: |
+  The hosted AI shot coach for the Caffeine iPhone app (cmd/caffeine-coach). One Deployment with one replica: the
+  usage counts live in a SQLite file on a PersistentVolumeClaim, so the pod is replaced with Recreate, never scaled.
+  Laid out like the Rivolt chart, for the same k3s cluster.
+type: application
+version: 0.1.0
+appVersion: "1.1.0"
+home: https://github.com/apohor/caffeine
+sources:
+  - https://github.com/apohor/caffeine
+maintainers:
+  - name: apohor
+keywords:
+  - espresso
+  - meticulous

@@ -1,0 +1,16 @@
+# xcodegen regenerates this from project.yml; never commit it.
+Caffeine.xcodeproj/
+xcuserdata/
+*.xcuserstate
+build/
+DerivedData/
+*.xcresult
+*.ipa
+*.dSYM.zip
+*.dSYM
+.swiftpm/
+CaffeineKit/.build/
+Package.resolved
+.DS_Store
+Caffeine/Info.plist
+__pycache__/

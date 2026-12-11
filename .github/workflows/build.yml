@@ -121,3 +121,27 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The hosted coach for the iPhone app (Dockerfile.coach, deploy/helm/caffeine-coach), same tags.
+      - name: Derive coach image tags & labels
+        id: meta-coach
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-coach
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build & push the coach
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile.coach
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta-coach.outputs.tags }}
+          labels: ${{ steps.meta-coach.outputs.labels }}
+          cache-from: type=gha,scope=coach
+          cache-to: type=gha,mode=max,scope=coach

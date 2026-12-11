@@ -211,6 +211,11 @@ built-in auth yet; if you expose Caffeine publicly, put it behind a
 reverse-proxy auth layer (see
 [INSTALL.md](docs/INSTALL.md#exposing-caffeine-beyond-your-lan)).
 
+## iPhone app (in progress)
+
+A native iPhone app lives in [`ios/`](ios/README.md): it connects to the machine on your Wi-Fi without a home server, records shots
+from a Decent Scale or Bookoo over Bluetooth, and asks a hosted AI coach ([docs/COACH.md](docs/COACH.md)) about a shot.
+
 ## Contributing
 
 Issues and PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the

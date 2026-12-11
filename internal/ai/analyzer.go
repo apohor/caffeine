@@ -125,7 +125,27 @@ type ShotInput struct {
 	// GrindRPM is the variable-speed grinder RPM for this shot. Nil =
 	// not recorded / not applicable to this grinder.
 	GrindRPM *float64
+	// Source says which readings the trace has. Empty or SourceMeticulous
+	// is a machine shot (pressure, flow, weight, temperature); SourceScale
+	// is a Bluetooth scale shot (weight and weight-flow only, no pressure,
+	// no profile). The prompt changes so the model never reasons about
+	// pressure that was not measured.
+	Source string
+	// Taste is the barista's quick tap after a shot: "sour", "bitter",
+	// "balanced", or empty when not given. Scale shots rely on it most.
+	Taste string
+	// DoseGrams is the dry dose in grams, 0 when not recorded.
+	DoseGrams float64
 }
+
+// Shot sources understood by the prompts.
+const (
+	SourceMeticulous = "meticulous"
+	SourceScale      = "scale"
+)
+
+// IsScale reports whether the shot came from a scale (no pressure data).
+func (in ShotInput) IsScale() bool { return in.Source == SourceScale }
 
 // BeanInfo is the subset of a Bean the analyzer actually uses. Kept
 // here (rather than importing internal/beans) so internal/ai stays
@@ -166,9 +186,12 @@ func (a *Analyzer) Analyze(ctx context.Context, in ShotInput) (*Analysis, error)
 	}
 
 	metrics := computeMetrics(samples)
-	traceText := buildTraceTable(downsample(samples, 60))
+	traceText := buildTraceTable(downsample(samples, 60), in.IsScale())
 
 	system := systemPrompt
+	if in.IsScale() {
+		system = scaleSystemPrompt
+	}
 	user := buildUserPrompt(in, metrics, traceText)
 
 	// Retry transient provider errors (rate limits, overloaded servers,
@@ -354,8 +377,22 @@ func downsample(ss []sample, n int) []sample {
 	return out
 }
 
-func buildTraceTable(ss []sample) string {
+func buildTraceTable(ss []sample, scale bool) string {
 	var b bytes.Buffer
+	if scale {
+		// A scale measures weight only; "flow" is the weight's rate of
+		// change (g/s). No pressure column, so the model can't read zeros
+		// as a real 0 bar.
+		fmt.Fprintln(&b, "t_s  | flow_gs | weight_g")
+		for _, s := range ss {
+			fmt.Fprintf(&b, "%5.2f | %5.2f | %5.2f\n",
+				s.ProfileTime/1000.0,
+				roundTo(s.Shot.Flow, 2),
+				roundTo(s.Shot.Weight, 2),
+			)
+		}
+		return b.String()
+	}
 	fmt.Fprintln(&b, "t_s  | pressure_bar | flow_mls | weight_g")
 	for _, s := range ss {
 		fmt.Fprintf(&b, "%5.2f | %5.2f | %5.2f | %5.2f\n",
@@ -406,6 +443,32 @@ After that line, leave one blank line, then write the critique as markdown with 
    Omit the section entirely if you have no recipe advice.
 
 Be specific and quantitative — always cite the numbers you see. Avoid boilerplate. Do not invent sensor data. Never output JSON or code fences other than the directive forms listed above; plain markdown only.`
+
+// scaleSystemPrompt is the analyzer prompt for a shot recorded from a
+// Bluetooth scale on any espresso machine: weight over time only.
+const scaleSystemPrompt = `You are an expert espresso coach reviewing a completed shot. The shot was recorded with a Bluetooth coffee scale under the cup, on an espresso machine you know nothing about. You will receive:
+
+- shot metrics computed from the raw data (pressure figures are absent because a scale cannot measure them),
+- the barista's dose, grind and bean details when recorded,
+- the barista's taste verdict (sour, bitter or balanced) when given,
+- a downsampled trace of flow into the cup (grams per second) and weight over time.
+
+Your response MUST begin with a single line in this exact machine-parsed format — no heading, no prose, no bold, nothing before it:
+
+    RATING: N/10 LABEL
+
+Rules for that first line:
+- N is an integer 0–10 (10 = textbook, 7 = good, 5 = flawed but drinkable, 3 = bad, 0 = undrinkable).
+- LABEL is exactly one of: excellent, good, fine, off, bad.
+- No other words on the line. No markdown, no punctuation after LABEL.
+
+After that line, leave one blank line, then write the critique as markdown with this structure:
+
+1. A short opening paragraph (2–3 sentences) on what happened: time to first drips, total time, yield, and the brew ratio when the dose is known.
+2. A section titled **## What the numbers say** with 3–5 bullet points, each starting with a bold label (e.g. **Flow:**, **Ratio:**, **Time:**) followed by a specific quantitative observation. Look for channeling signs in the flow curve (sudden jumps or a flow that keeps climbing).
+3. A section titled **## Next shot** with 1–3 numbered items the barista can change: grind size, dose, yield or ratio, distribution, bean freshness. One sentence each. Weigh the taste verdict heavily: sour usually means under-extracted, bitter usually means over-extracted.
+
+Never mention pressure, profiles or machine settings you were not given. Be specific and quantitative — always cite the numbers you see. Do not invent sensor data. Plain markdown only, no code fences.`
 
 // ratingPattern matches a RATING line anywhere in the first few lines of
 // the response. Spec says the very first line, but real-world LLMs will
@@ -470,7 +533,13 @@ func splitHead(s string, maxLines, maxBytes int) (head, tail string) {
 func buildUserPrompt(in ShotInput, m Metrics, trace string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Shot: %q\n", in.Name)
-	fmt.Fprintf(&b, "Profile: %q\n\n", in.ProfileName)
+	if in.IsScale() {
+		b.WriteString("Readings: weight and flow from a Bluetooth scale (no pressure, no profile)\n")
+	} else {
+		fmt.Fprintf(&b, "Profile: %q\n", in.ProfileName)
+	}
+	b.WriteString(renderShotFacts(in))
+	b.WriteString("\n")
 
 	if beanBlock := renderBeanBlock(in.Bean, in.Grind, in.GrindRPM); beanBlock != "" {
 		b.WriteString(beanBlock)
@@ -478,7 +547,7 @@ func buildUserPrompt(in ShotInput, m Metrics, trace string) string {
 	}
 
 	fmt.Fprintln(&b, "## Metrics")
-	mb, _ := json.MarshalIndent(m, "", "  ")
+	mb, _ := json.MarshalIndent(promptMetrics(m, in.IsScale()), "", "  ")
 	b.Write(mb)
 	b.WriteString("\n\n")
 
@@ -495,6 +564,37 @@ func buildUserPrompt(in ShotInput, m Metrics, trace string) string {
 
 	fmt.Fprintln(&b, "## Trace (downsampled)")
 	b.WriteString(trace)
+	return b.String()
+}
+
+// scaleMetrics is Metrics without the pressure figures, which a scale
+// cannot measure: zeros there would read as a real 0 bar.
+type scaleMetrics struct {
+	Duration    float64 `json:"duration_s"`
+	PeakFlow    float64 `json:"peak_flow_gs"`
+	AvgFlow     float64 `json:"avg_flow_gs"`
+	FinalWeight float64 `json:"final_weight_g"`
+	FirstDripAt float64 `json:"first_drip_s,omitempty"`
+}
+
+// promptMetrics is what the prompts show of m for this kind of shot.
+func promptMetrics(m Metrics, scale bool) any {
+	if !scale {
+		return m
+	}
+	return scaleMetrics{Duration: m.Duration, PeakFlow: m.PeakFlow, AvgFlow: m.AvgFlow, FinalWeight: m.FinalWeight, FirstDripAt: m.FirstDripAt}
+}
+
+// renderShotFacts adds the dose, brew ratio and taste verdict lines when
+// they were recorded. Returns "" when none were.
+func renderShotFacts(in ShotInput) string {
+	var b strings.Builder
+	if in.DoseGrams > 0 {
+		fmt.Fprintf(&b, "Dose: %g g\n", roundTo(in.DoseGrams, 1))
+	}
+	if t := strings.ToLower(strings.TrimSpace(in.Taste)); t != "" {
+		fmt.Fprintf(&b, "Taste verdict: %s\n", t)
+	}
 	return b.String()
 }
 
