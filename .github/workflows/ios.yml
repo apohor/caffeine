@@ -32,6 +32,18 @@ env:
   XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
 
 jobs:
+  scripts:
+    name: Signing script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Team check and certificate cleanup (the TestFlight workflow's helpers)
+        run: |
+          python3 -I ios/test_apple_team_check.py -v
+          python3 -I ios/test_revoke_runner_dev_certs.py -v
+          bash -n ios/check-app-store-basics.sh
+
   kit:
     name: CaffeineKit tests
     runs-on: macos-26

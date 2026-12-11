@@ -30,7 +30,23 @@ CI (`.github/workflows/ios.yml`) runs the package tests and the app's unit tests
 | `COACH_URL` | `project.yml` or `xcodebuild COACH_URL=https://…` | The hosted coach's https address. Empty: the app shows the coach as not set up. |
 | `PRIVACY_URL` | same | Privacy policy link on the paywall. App Store review expects one. |
 | Product ids `dev.apohor.caffeine.pro.monthly` / `.yearly` | `Caffeine/Store/ProStore.swift` | Must match the products in App Store Connect and `COACH_PRODUCTS` on the service. |
-| Signing team | Xcode | Not in the repository. |
+| Signing team | Xcode, or the `testflight` environment's `APPLE_TEAM_ID` | Not in the repository. |
+
+## TestFlight
+
+`.github/workflows/ios-testflight.yml` (ported from Rivolt's) signs the app with Xcode's automatic cloud signing and uploads it
+to TestFlight for internal testers. It runs on an `ios-vX.Y.Z` tag, or by hand once the file is on `main`, and only after the
+owner approves the run in the `testflight` environment. Before the first run:
+
+1. In App Store Connect, add an app record for the bundle id `dev.apohor.caffeine` (or change the bundle id first).
+2. In the repository, create the environment `testflight` with required reviewers, and add the secrets `ASC_KEY_P8`,
+   `ASC_KEY_ID`, `ASC_ISSUER_ID` and `APPLE_TEAM_ID`. Rivolt's App Store Connect API key works for this team.
+3. Optional variables in that environment: `COACH_URL` and `PRIVACY_URL`. Without `COACH_URL` the build works with the
+   machine and scales and shows the coach as not set up.
+4. Keep at least one device registered in the developer portal (automatic signing needs it for the archive).
+
+An upload goes ahead only when the iPhone checks passed on the tagged commit. A manual run with `dry_run` signs and
+exports without uploading.
 
 ## Not in this first build
 

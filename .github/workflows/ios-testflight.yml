@@ -1,0 +1,245 @@
+name: ios-testflight
+
+# Signs the iPhone app and uploads it to TestFlight (internal testers only). Ported from Rivolt's ios-testflight.yml.
+# Runs on an ios-v* tag, or by hand once this file is on main, inside the `testflight` environment: the owner
+# approves every run, and only that environment holds the App Store Connect API key. Nothing secret is in the repo:
+# no certificate, profile or Team ID. Signing is Xcode's automatic cloud signing with the API key
+# (-allowProvisioningUpdates); the bundle id comes from ios/project.yml.
+#
+# Needs, in the `testflight` environment (Settings > Environments):
+#   secrets ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID (the same App Store Connect key Rivolt uses works)
+#   variables COACH_URL and PRIVACY_URL (optional: without COACH_URL the build shows the coach as not set up)
+# and an app record for the bundle id in App Store Connect.
+#
+# Tag ios-vX.Y.Z sets the app version X.Y.Z; the build number is this workflow's run number, so every upload is
+# newer than the last. A manual run with dry_run=true archives, signs and exports an .ipa without uploading.
+
+on:
+  push:
+    tags: ["ios-v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Sign and export only, no upload"
+        type: boolean
+        default: true
+      check_only:
+        description: "Only check that the API key and APPLE_TEAM_ID agree about the team (no archive)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+env:
+  XCODE_APP: /Applications/Xcode_26.3.app
+  XCODEGEN_VERSION: 2.46.0
+  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+  BUNDLE_ID: dev.apohor.caffeine
+
+jobs:
+  # An upload goes ahead only when the iPhone checks (ios.yml) passed on this commit. Dry runs and check_only
+  # upload nothing and are not gated. When it refuses: get those checks green on the commit, then re-run.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: The iPhone checks passed on this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPLOAD: ${{ startsWith(github.ref, 'refs/tags/ios-v') || (!inputs.dry_run && !inputs.check_only) }}
+        run: |
+          set -euo pipefail
+          if [ "$UPLOAD" != "true" ]; then echo "Not an upload (dry run or check_only): not gated."; exit 0; fi
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "CaffeineKit tests" or .name == "App build and unit tests")]')
+          echo "$runs" | jq -r '.[] | "\(.name): \(.status) \(.conclusion)"'
+          ok=$(echo "$runs" | jq '[.[] | select(.conclusion == "success") | .name] | unique | length')
+          if [ "$ok" -lt 2 ]; then
+            echo "The iPhone checks have not both passed on $GITHUB_SHA. Push the tag on a commit where ios.yml is green."
+            exit 1
+          fi
+
+  upload:
+    needs: gate
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: |
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          echo "iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: Install XcodeGen (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Version and build number
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then
+            version="${GITHUB_REF#refs/tags/ios-v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "tag must be ios-vX.Y or ios-vX.Y.Z, got $GITHUB_REF"; exit 1
+            fi
+            upload=true
+          else
+            version=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)".*/\1/p' ios/project.yml | head -n1)
+            upload=$([ "${{ inputs.dry_run }}" = "false" ] && echo true || echo false)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "upload=$upload" >> "$GITHUB_OUTPUT"
+          echo "Caffeine $version (${{ github.run_number }}), upload=$upload" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+
+      # Does the API key's team match APPLE_TEAM_ID? A definite "no" (key refused, bundle id owned by another team)
+      # stops here with the reason; anything unclear (bundle id not registered yet) is a warning.
+      - name: Check the team (App Store Connect API)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          python3 -I ios/apple-team-check.py preflight "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$APPLE_TEAM_ID" "$BUNDLE_ID"
+
+      # The development certificates already in the keychain, so the revoke step at the end only touches one this
+      # run created.
+      - name: Snapshot development certificates
+        if: ${{ !inputs.check_only }}
+        run: python3 -I ios/revoke-runner-dev-certs.py snapshot "$RUNNER_TEMP/dev-certs-before.json"
+
+      # Automatic signing archives with a development profile (the export then re-signs for the App Store), and
+      # Apple issues one only when the team has at least one registered device: keep one registered.
+      - name: Archive (Release, cloud signing)
+        if: ${{ !inputs.check_only }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          COACH_URL: ${{ vars.COACH_URL }}
+          PRIVACY_URL: ${{ vars.PRIVACY_URL }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project ios/Caffeine.xcodeproj \
+            -scheme Caffeine \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Caffeine.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build }}" \
+            COACH_URL="$COACH_URL" \
+            PRIVACY_URL="$PRIVACY_URL" \
+            -quiet
+
+      - name: Check the archived app for App Store basics
+        if: ${{ !inputs.check_only }}
+        run: ios/check-app-store-basics.sh "$RUNNER_TEMP/Caffeine.xcarchive/Products/Applications/Caffeine.app"
+
+      - name: Teams and bundle ids the archive carries
+        if: ${{ !inputs.check_only }}
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -I ios/apple-team-check.py inspect "$RUNNER_TEMP/Caffeine.xcarchive" "$APPLE_TEAM_ID"
+
+      - name: Export and upload
+        if: ${{ !inputs.check_only }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          # destination=upload sends the build straight to App Store Connect (TestFlight); export only writes the .ipa.
+          dest=$([ "${{ steps.ver.outputs.upload }}" = "true" ] && echo upload || echo export)
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>${dest}</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Caffeine.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          ls -l "$RUNNER_TEMP/export" || true
+          if [ "$dest" = upload ]; then
+            echo "Uploaded to App Store Connect: it appears in TestFlight after processing (usually 5-30 min)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Dry run: signed and exported, not uploaded." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Archiving signs with an Apple Development identity; a runner without one gets a new certificate from Xcode
+      # every run, and Apple caps how many a team holds. This revokes only the certificates that appeared in the
+      # keychain during this run, each looked up by serial. Distribution signing is Apple's cloud certificate,
+      # unaffected. A failure shows as this step's error and doesn't fail the release.
+      - name: Revoke the development certificate this run minted
+        if: ${{ always() && !inputs.check_only }}
+        continue-on-error: true
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/revoke-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          python3 -I ios/revoke-runner-dev-certs.py revoke "$RUNNER_TEMP/dev-certs-before.json" \
+            "$key" "$ASC_KEY_ID" "$ASC_ISSUER_ID"
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

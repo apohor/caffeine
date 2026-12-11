@@ -13,3 +13,4 @@ CaffeineKit/.build/
 Package.resolved
 .DS_Store
 Caffeine/Info.plist
+__pycache__/
