@@ -51,3 +51,6 @@ go run ./cmd/caffeine-coach
 
 `Dockerfile.coach` builds a distroless image. The service must sit behind HTTPS (the app only accepts an https `COACH_URL`); terminate
 TLS at the ingress or load balancer.
+
+`build.yml` publishes it as `ghcr.io/apohor/caffeine-coach` on every `vX.Y.Z` tag. On Kubernetes (k3s, Argo CD), use the chart in
+[`deploy/helm/caffeine-coach`](../deploy/helm/caffeine-coach/README.md).

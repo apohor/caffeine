@@ -1,0 +1,41 @@
+name: helm
+
+# Lints and renders deploy/helm/caffeine-coach. Nothing is installed or published from here.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "deploy/helm/**"
+      - ".github/workflows/helm.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/helm/**"
+      - ".github/workflows/helm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chart:
+    name: Coach chart lint and render
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Lint
+        run: helm lint --strict deploy/helm/caffeine-coach
+      - name: Render (defaults and with an Ingress)
+        run: |
+          set -euo pipefail
+          helm template coach deploy/helm/caffeine-coach --namespace caffeine > /dev/null
+          helm template coach deploy/helm/caffeine-coach --namespace caffeine \
+            --set ingress.enabled=true \
+            --set 'ingress.tls[0].secretName=caffeine-coach-tls' \
+            --set 'ingress.tls[0].hosts[0]=coach.example.com' \
+            --set coach.model.ANTHROPIC_MODEL=claude-haiku-4-5-20251001 > /dev/null

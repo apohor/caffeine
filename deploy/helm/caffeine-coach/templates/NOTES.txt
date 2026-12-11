@@ -1,0 +1,12 @@
+The Caffeine coach is installed as {{ include "coach.fullname" . }} in {{ .Release.Namespace }}.
+
+Check it:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "coach.fullname" . }} 8080:{{ .Values.service.port }}
+  curl http://localhost:8080/healthz
+
+{{- if .Values.ingress.enabled }}
+Then build the iPhone app with COACH_URL=https://{{ (index .Values.ingress.hosts 0).host }}
+{{- else }}
+The app needs it over https: enable the Ingress (with TLS) or point a Cloudflare Tunnel at the Service, then build the
+iPhone app with COACH_URL set to that https address.
+{{- end }}
