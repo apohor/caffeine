@@ -112,7 +112,7 @@ final class MachineConnection {
         if let e = error as? URLError {
             switch e.code {
             case .cannotFindHost, .dnsLookupFailed:
-                return "Couldn't find the machine. Check it's on and on the same Wi-Fi, or enter its IP address."
+                return "Couldn't find the machine. Check it's on and on the same Wi-Fi, or use Find my machine in Settings."
             case .notConnectedToInternet:
                 return "The phone isn't on a network."
             case .timedOut, .cannotConnectToHost:

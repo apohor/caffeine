@@ -4,6 +4,7 @@ import StoreKit
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(MachineConnection.self) private var machine
+    @Environment(MachineFinder.self) private var finder
     @Environment(ScaleManager.self) private var scale
     @Environment(ProStore.self) private var store
     @Environment(CoachModel.self) private var coach
@@ -14,7 +15,38 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("meticulous.local or an IP address", text: $settings.machineAddress)
+                    if let name = settings.machineName, settings.machineSerial != nil {
+                        LabeledContent(name, value: settings.machineAddress)
+                    }
+                    Button {
+                        Task { await finder.search(attempts: 1) }
+                    } label: {
+                        HStack {
+                            Text(finder.isSearching ? "Looking on this Wi-Fi…" : "Find my machine")
+                            if finder.isSearching { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(finder.isSearching)
+                    ForEach(finder.found) { found in
+                        Button {
+                            settings.use(found)
+                            if let url = settings.machineURL { machine.connect(to: url) }
+                        } label: {
+                            LabeledContent(found.info.name.isEmpty ? "Meticulous" : found.info.name,
+                                           value: "\(found.host) · #\(found.info.serial)")
+                        }
+                    }
+                    if let message = finder.message, !finder.isSearching {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    TextField("Or type its IP address", text: Binding(
+                        get: { settings.machineAddress },
+                        set: { value in
+                            // A typed address is the user's: searches won't replace it.
+                            settings.machineAddress = value
+                            settings.machineSerial = nil
+                            settings.machineName = nil
+                        }))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -25,7 +57,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Meticulous machine")
                 } footer: {
-                    Text("The phone talks to the machine directly on your Wi-Fi. Caffeine works with Meticulous machines and isn't made by Meticulous.")
+                    Text("Caffeine finds the machine on your Wi-Fi by itself. The phone talks to it directly. Caffeine works with Meticulous machines and isn't made by Meticulous.")
                 }
 
                 Section("Scale") {

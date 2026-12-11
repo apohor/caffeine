@@ -5,6 +5,7 @@ import CaffeineKit
 struct BrewView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(MachineConnection.self) private var machine
+    @Environment(MachineFinder.self) private var finder
     @Environment(ScaleManager.self) private var scale
     @Binding var justFinished: ShotRecord?
 
@@ -32,8 +33,10 @@ struct BrewView: View {
         Section {
             switch machine.state {
             case .idle:
-                if settings.machineURL == nil {
-                    Text("Add your Meticulous machine's address in Settings.")
+                if finder.isSearching {
+                    Label("Looking for your machine on this Wi-Fi…", systemImage: "magnifyingglass")
+                } else if settings.machineURL == nil {
+                    Text(finder.message ?? "Find your Meticulous machine in Settings.")
                 } else {
                     Text("Not connected")
                 }

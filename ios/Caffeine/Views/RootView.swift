@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(AppSettings.self) private var settings
     @Environment(MachineConnection.self) private var machine
+    @Environment(MachineFinder.self) private var finder
     @Environment(ScaleManager.self) private var scale
     @Environment(ProStore.self) private var store
     @Environment(CoachModel.self) private var coach
@@ -27,6 +28,12 @@ struct RootView: View {
         }
         .sheet(isPresented: $coach.needsPro) { PaywallView() }
         .task { start() }
+        .onChange(of: machine.state) { _, state in
+            // The machine moved (a new address from the router) or was never set up: look for it again, at most once a minute.
+            guard case .failed = state, settings.mayDiscoverMachine, !finder.isSearching else { return }
+            if let last = finder.lastSearch, Date().timeIntervalSince(last) < 60 { return }
+            Task { await discoverMachine() }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, let url = settings.machineURL else { return }
             switch machine.state {
@@ -52,8 +59,24 @@ struct RootView: View {
             scale.preferredIdentifier = id
             scale.activate()
         }
-        if let url = settings.machineURL { machine.connect(to: url) }
+        if let url = settings.machineURL {
+            machine.connect(to: url)
+        } else {
+            Task { await discoverMachine() }
+        }
         Task { await coach.refreshQuota() }
+    }
+
+    /// Searches the Wi-Fi and connects to the machine it finds (the remembered one if it's there).
+    private func discoverMachine() async {
+        let found = await finder.search()
+        guard settings.mayDiscoverMachine,
+              let pick = MachineDiscovery.pick(found, serial: settings.machineSerial) else { return }
+        let moved = pick.host != settings.machineAddress
+        settings.use(pick)
+        if moved || machine.state != .connected, let url = settings.machineURL {
+            machine.connect(to: url)
+        }
     }
 
     private func finished(_ record: ShotRecord) {

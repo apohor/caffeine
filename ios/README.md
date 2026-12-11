@@ -9,7 +9,8 @@ phone.
 - `CaffeineKit/`: a Swift package with everything that needs no device: the machine's socket.io messages, the shot recorder, the two
   scales' Bluetooth messages, the scale-only shot recorder (flow from weight, auto start and stop), shot metrics and the coach API.
   `swift test --package-path ios/CaffeineKit` runs its tests on a Mac.
-- `Caffeine/`: the app. `Machine/` (websocket to the machine), `Scale/` (CoreBluetooth), `Store/` (StoreKit 2), `Coach/`, `Model/`
+- `Caffeine/`: the app. `Machine/` (websocket to the machine, and finding it: each machine answers as `<model>-<serial>.local`, not
+  `meticulous.local`, and advertises no Bonjour service, so the app asks every address on the phone's /24 for `/api/v1/machine`), `Scale/` (CoreBluetooth), `Store/` (StoreKit 2), `Coach/`, `Model/`
   (SwiftData), `Views/`.
 - `CaffeineTests/`: the app's unit tests.
 - `StoreKitConfig/Caffeine.storekit`: the two Pro products for Xcode runs and tests only. Prices there are test values.
