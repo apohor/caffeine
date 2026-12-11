@@ -37,8 +37,22 @@ final class ShotRecordTests: XCTestCase {
 
     func testMachineAddress() {
         let s = AppSettings(defaults: UserDefaults(suiteName: "test-\(UUID())")!)
-        XCTAssertEqual(s.machineURL?.absoluteString, "http://meticulous.local")
+        // A new install has no address: the app searches the Wi-Fi for the machine.
+        XCTAssertNil(s.machineURL)
+        XCTAssertTrue(s.mayDiscoverMachine)
         s.machineAddress = "192.168.1.20"
         XCTAssertEqual(s.machineURL?.absoluteString, "http://192.168.1.20")
+        XCTAssertFalse(s.mayDiscoverMachine, "a typed address is the user's")
+        s.machineAddress = "meticulous.local"
+        XCTAssertTrue(s.mayDiscoverMachine, "the old default may be replaced by a search")
+    }
+
+    func testUseDiscoveredMachine() {
+        let s = AppSettings(defaults: UserDefaults(suiteName: "test-\(UUID())")!)
+        s.use(DiscoveredMachine(host: "192.168.1.178", info: MachineInfo(name: "Meticulous", hostname: "m-000123", serial: "000123")))
+        XCTAssertEqual(s.machineURL?.absoluteString, "http://192.168.1.178")
+        XCTAssertEqual(s.machineSerial, "000123")
+        XCTAssertEqual(s.machineName, "Meticulous")
+        XCTAssertTrue(s.mayDiscoverMachine, "a found address may be replaced when the machine moves")
     }
 }
