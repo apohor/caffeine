@@ -35,12 +35,14 @@ CI (`.github/workflows/ios.yml`) runs the package tests and the app's unit tests
 ## TestFlight
 
 `.github/workflows/ios-testflight.yml` (ported from Rivolt's) signs the app with Xcode's automatic cloud signing and uploads it
-to TestFlight for internal testers. It runs on an `ios-vX.Y.Z` tag, or by hand once the file is on `main`, and only after the
-owner approves the run in the `testflight` environment. Before the first run:
+to TestFlight for internal testers. It runs on an `ios-vX.Y.Z` tag, or by hand once the file is on `main`, in the `testflight`
+environment. That environment deploys only from `main` and `ios-v*` tags and has no required reviewer (as in Rivolt, until the
+app is public), so pushing a tag uploads with no approval step. Set up so far:
 
-1. In App Store Connect, add an app record for the bundle id `dev.apohor.caffeine` (or change the bundle id first).
-2. In the repository, create the environment `testflight` with required reviewers, and add the secrets `ASC_KEY_P8`,
-   `ASC_KEY_ID`, `ASC_ISSUER_ID` and `APPLE_TEAM_ID`. Rivolt's App Store Connect API key works for this team.
+1. App Store Connect has the app record "Caffeine Coach" for the bundle id `dev.apohor.caffeine` (the name "Caffeine" was
+   taken; the home-screen name is still Caffeine).
+2. The repository has the environment `testflight` with the secrets `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+   `APPLE_TEAM_ID` (Rivolt's App Store Connect API key and team). Add a required reviewer there when the app goes public.
 3. Optional variables in that environment: `COACH_URL` and `PRIVACY_URL`. Without `COACH_URL` the build works with the
    machine and scales and shows the coach as not set up.
 4. Keep at least one device registered in the developer portal (automatic signing needs it for the archive).

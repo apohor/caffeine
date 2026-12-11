@@ -1,8 +1,9 @@
 name: ios-testflight
 
 # Signs the iPhone app and uploads it to TestFlight (internal testers only). Ported from Rivolt's ios-testflight.yml.
-# Runs on an ios-v* tag, or by hand once this file is on main, inside the `testflight` environment: the owner
-# approves every run, and only that environment holds the App Store Connect API key. Nothing secret is in the repo:
+# Runs on an ios-v* tag, or by hand once this file is on main, inside the `testflight` environment. That environment
+# holds the App Store Connect API key and deploys only from main and ios-v* tags; it has no required reviewer (as in
+# Rivolt, until the app is public), so pushing a tag uploads without an approval step. Nothing secret is in the repo:
 # no certificate, profile or Team ID. Signing is Xcode's automatic cloud signing with the API key
 # (-allowProvisioningUpdates); the bundle id comes from ios/project.yml.
 #
