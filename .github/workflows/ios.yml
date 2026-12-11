@@ -1,0 +1,110 @@
+name: ios
+
+# The iPhone app (ios/): CaffeineKit's tests with `swift test`, then the app generated with XcodeGen, built and unit-tested on an iOS
+# Simulator. Unsigned ("Sign to Run Locally"): no team, certificate or secret, and nothing is uploaded or published from here.
+# Pins as in Rivolt's iOS 26 job: the runner image's Xcode 26.3 and XcodeGen 2.46.0 checked against its release sha256.
+# Public repository: GitHub's macOS runners cost nothing.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_APP: /Applications/Xcode_26.3.app
+  SIM_RUNTIME: iOS 26.2
+  XCODEGEN_VERSION: 2.46.0
+  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+
+jobs:
+  kit:
+    name: CaffeineKit tests
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select Xcode
+        run: |
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          "$XCODE_APP/Contents/Developer/usr/bin/xcodebuild" -version
+      - name: swift test
+        run: swift test --package-path ios/CaffeineKit
+
+  app:
+    name: App build and unit tests
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: |
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+
+      - name: Install XcodeGen (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$SIM_RUNTIME" '
+            .devices | to_entries[]
+            | select(.key | test("SimRuntime\\.iOS-" + ($rt | sub("^iOS "; "") | gsub("\\."; "-")) + "$"))
+            | .value[] | select(.name | startswith("iPhone")) | .udid' | head -n1)
+          if [ -z "$udid" ]; then
+            echo "no iPhone simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project ios/Caffeine.xcodeproj \
+            -scheme Caffeine \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/app.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            -quiet
+
+      - name: Test summary (fail if no tests ran)
+        if: always() && steps.sim.outcome == 'success'
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/app.xcresult" --compact > "$RUNNER_TEMP/summary.json"
+          jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
+          jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json"
+          total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
+          if [ "${total:-0}" -lt 1 ]; then echo "no tests ran"; exit 1; fi
