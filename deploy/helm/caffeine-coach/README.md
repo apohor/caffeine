@@ -71,6 +71,6 @@ spec:
 | --- | --- |
 | `coach.bundleId` | `PRODUCT_BUNDLE_IDENTIFIER` in `ios/project.yml` |
 | `coach.products` | The Pro product ids in App Store Connect and `ios/Caffeine/Store/ProStore.swift` |
-| `coach.environment` | `Production` for App Store and TestFlight, `Sandbox` for StoreKit sandbox testers |
+| `coach.environment` | `Production` for App Store builds only; `Sandbox` for TestFlight and StoreKit sandbox testers |
 
 One replica only: the counts are one SQLite file, so the Deployment uses `Recreate` and the PVC is kept on uninstall.
