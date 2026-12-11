@@ -14,7 +14,8 @@ fullnameOverride: ""
 coach:
   # PRODUCT_BUNDLE_IDENTIFIER in ios/project.yml.
   bundleId: dev.apohor.caffeine
-  # Production for App Store and TestFlight builds' real purchases; Sandbox for StoreKit sandbox testers.
+  # Production only for builds from the App Store. TestFlight builds' AppTransaction and purchases are Sandbox, so Production would refuse
+  # every TestFlight user with 401; use Sandbox until the app ships in the App Store.
   environment: Production
   # The Pro subscription product ids, comma separated (ios/Caffeine/Store/ProStore.swift).
   products: dev.apohor.caffeine.pro.monthly,dev.apohor.caffeine.pro.yearly
