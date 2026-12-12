@@ -95,7 +95,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    Text("Your shots, beans and profiles stay on this phone. Caffeine sends something to its coach service and its AI provider only when you use a coach feature: the shot you ask about (its readings, notes, bag and grind, and the profile it ran), the two shots you compare, a profile you ask it to name, or the words your phone read from a bag label. Photos never leave the phone. The service doesn't store what it receives.")
+                    Text("Your shots, beans and profiles stay on this phone. When the app opens it asks Caffeine's coach service for your plan and allowance, with Apple's signed purchase proof and no shot data. When you use a coach feature, or have Analyze every new shot on, it sends to the service and its AI provider: the shot (readings, name, rating, taste, dose, grind, notes, bag and the profile it ran), up to five earlier shots when you ask what to change next, the two shots you compare, a profile you ask it to name, or the words your phone read from a bag label. Photos never leave the phone. The service doesn't store what it receives.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

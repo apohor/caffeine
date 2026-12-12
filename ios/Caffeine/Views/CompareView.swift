@@ -40,7 +40,7 @@ struct CompareView: View {
                 } header: {
                     Text("Coach")
                 } footer: {
-                    Text("Comparing sends both shots' readings and notes to Caffeine's coach service and its AI provider (Caffeine Pro). The service doesn't store them.")
+                    Text("Comparing sends both shots in full (readings, notes, rating, taste, dose, grind, bag and profile) to Caffeine's coach service and its AI provider (Caffeine Pro). The service doesn't store them.")
                 }
             }
             .navigationTitle("Compare")

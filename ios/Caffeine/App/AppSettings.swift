@@ -61,7 +61,7 @@ final class AppSettings {
     }
 
     /// Sends a machine command and remembers a preheat for the badge.
-    func send(_ action: String) async throws {
+    @MainActor func send(_ action: String) async throws {
         guard let client = machineClient else { return }
         try await client.action(action)
         if action == "preheat" { lastPreheatSent = Date() }

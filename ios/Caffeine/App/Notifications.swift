@@ -50,9 +50,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         if authorized != true { _ = await requestAccess() }
         guard authorized == true else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Time to preheat"
-        content.body = "This is a test reminder. Tap to see it work."
-        content.categoryIdentifier = Self.category
+        // No PREHEAT category: tapping a test must not heat the machine.
+        content.title = "Test reminder"
+        content.body = "Notifications work. Real reminders have a Preheat now button."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
         return (try? await center.add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: trigger))) != nil

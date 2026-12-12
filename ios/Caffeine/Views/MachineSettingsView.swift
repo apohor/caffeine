@@ -120,7 +120,7 @@ struct PreheatRemindersView: View {
                 Text("An iPhone app can't start your machine in the background, so a reminder is a notification: tap Preheat now and Caffeine sends the command when it opens. Your machine keeps its own auto-preheat setting, which works without the phone.")
             }
             Section {
-                Button { Task { testSent = await notifications.sendTest() ? "Sent. It arrives in a few seconds; lock the phone or leave the app to see the banner." : "Notifications are off for Caffeine." } } label: {
+                Button { Task { testSent = await notifications.sendTest() ? "Sent. It arrives in a few seconds; leave the app to see it. A test does not preheat the machine." : "Notifications are off for Caffeine." } } label: {
                     Label("Send a test reminder", systemImage: "bell.badge")
                 }
                 if let testSent { Text(testSent).font(.footnote).foregroundStyle(.secondary) }
