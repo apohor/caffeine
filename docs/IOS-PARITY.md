@@ -38,7 +38,7 @@ merges). A row marked `-` in `PR` was already present.
 | Pressure, pump flow, weight, temperature tiles | present | | |
 | Yield tile (gravimetric flow, g/s) | partial (decoded, not shown) | (a) | #6 |
 | Phase chip (extracting, purging, ready) and profile time | partial (state text only) | (a) | #6 |
-| Live chart: pressure, pump flow, yield, weight, dashed temperature | partial (`ShotChart` draws weight, flow, pressure) | (a) temperature and yield lines (yield worked out from weight, as the machine's gravimetric flow is not stored) | #6, #10 |
+| Live chart: pressure, pump flow, yield, weight, dashed temperature | present (weight, flow, pressure, dashed temperature, yield) | (a) temperature and yield lines (yield worked out from weight, as the machine's gravimetric flow is not stored) | #6, #10 |
 | Loaded profile name | present | | |
 | Pick a profile and load it (the web sends stop, waits 300 ms, loads, retries once after 700 ms on a 409), then start | missing | (a) `profile/load`, `action/start`, same stop-then-load and 409 retry | #6 |
 | Start, Stop, Purge, Tare, Raise (home), Exit | present (Exit sends `abort`; Continue and Reset added) | (a) `action/<name>` | #6, #10 |
@@ -67,7 +67,7 @@ merges). A row marked `-` in `PR` was already present.
 | List: name, time, duration, yield, peak pressure, sparkline, rating | partial (no sparkline or peak) | (a) | #6 |
 | Delete a shot | present (swipe) | | |
 | Sync history from the machine (`/api/v1/history`), sync status, manual sync | present (automatic on every connect, plus a "Sync shots" button, a last-sync time and a result line) | (a) `history`, a shot within 30 s of a held one counts as the same shot | #6, #10 |
-| Shot chart: pressure, pump flow, yield, weight, zoom (no temperature on the web) | partial (weight, flow, pressure; no yield, no zoom) | (a) | #6 |
+| Shot chart: pressure, pump flow, yield, weight, zoom (no temperature on the web) | present (weight, flow, pressure, temperature, yield, zoom) | (a) | #6, #10 |
 | Shot summary: samples, duration, peak pressure, peak flow, final weight, profile | partial (no samples count, no peak flow, no profile row) | (a) | #6 |
 | Feedback: rating 1 to 5 | present | | |
 | Feedback: note, bean, grind | present | | |
@@ -161,8 +161,8 @@ Which of these should be free is a plan-limit decision for the owner; this plan 
   newest 30 shots it does not have (by machine id, or a start time within 30 s of one it holds), and downsamples each to 1500 points as the coach upload does. A very long history is
   still read into memory once per sync; a streaming parse is not done.
 - **Privacy wording** (owner): the new coach endpoints send bean text (never the photo), a profile's JSON and shots to the coach and its AI
-  provider. The Settings About text, the paywall feature list and the privacy page are owner-approved text; this change edits none of them.
-  Each screen that sends something says so in its own footer.
+  provider. #10 corrected the Settings About text, the paywall feature list and the Compare footer to say so; the owner may reword them.
+  The hosted privacy page is outside this repo and was not checked. Each screen that sends something says so in its own footer.
 - **Free or Pro** (owner): compare, profile name and bean scan are Pro-only, the same rule as `/v1/coach`.
 - **Preheat reminders** (done in #6): the notification action uses the foreground option, so tapping "Preheat now" opens the app, which sends
   the command. The background-only variant was not tried.
