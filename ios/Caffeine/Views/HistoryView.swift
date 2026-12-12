@@ -4,6 +4,7 @@ import CaffeineKit
 
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
+    @Environment(AppSettings.self) private var settings
     @Query(sort: \ShotRecord.startedAt, order: .reverse) private var shots: [ShotRecord]
 
     var body: some View {
@@ -25,6 +26,9 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("Shots")
+            .refreshable {
+                if let client = settings.machineClient { await ShotSaver(context: context, settings: settings).syncHistory(from: client) }
+            }
             .navigationDestination(for: ShotRecord.self) { ShotDetailView(shot: $0) }
         }
     }
@@ -44,10 +48,12 @@ struct ShotRow: View {
             HStack(spacing: 12) {
                 Text(shot.startedAt, format: .dateTime.month().day().hour().minute())
                 Text(String(format: "%.0f s · %.1f g", m.duration, m.finalWeight))
+                if let p = m.peakPressure { Text(String(format: "%.1f bar", p)) }
                 Text(shot.source.displayName)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            Sparkline(samples: shot.samples).frame(height: 22)
         }
     }
 }
@@ -73,8 +79,12 @@ struct ShotDetailView: View {
         @Bindable var coach = coach
         Form {
             Section {
-                ShotChart(samples: shot.samples)
+                ShotChart(samples: shot.samples, zoomable: true)
                 MetricsRow(metrics: shot.metrics, dose: shot.doseGrams)
+                LabeledContent("Peak flow", value: String(format: "%.1f g/s", shot.metrics.peakFlow))
+                if let d = shot.metrics.firstDrip { LabeledContent("First drip", value: String(format: "%.0f s", d)) }
+                LabeledContent("Readings", value: "\(shot.samples.count)")
+                if !shot.profileName.isEmpty { LabeledContent("Profile", value: shot.profileName) }
             }
             Section("Your notes") {
                 TextField("Name", text: $shot.name)
@@ -97,13 +107,39 @@ struct ShotDetailView: View {
                     Text("g")
                 }
                 TextField("Grind setting", text: $shot.grind)
+                HStack {
+                    Text("Grinder speed")
+                    Spacer()
+                    TextField("RPM", value: $shot.grindRPM, format: .number.precision(.fractionLength(0...0)))
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 80)
+                    Text("rpm")
+                }
                 Picker("Beans", selection: $shot.bean) {
                     Text("None").tag(BeanBag?.none)
                     ForEach(beans) { Text($0.name).tag(BeanBag?.some($0)) }
                 }
                 TextField("Note", text: $shot.note, axis: .vertical)
+                HStack {
+                    Button(voice.listening ? "Stop" : "Dictate a note", systemImage: voice.listening ? "stop.circle.fill" : "mic") {
+                        if voice.listening {
+                            voice.stop()
+                        } else {
+                            Task { await voice.start() }
+                        }
+                    }
+                    if voice.listening { Text(voice.text).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                EmptyView().onChange(of: voice.listening) { was, now in
+                    guard was, !now, !voice.text.isEmpty else { return }
+                    shot.note += (shot.note.isEmpty ? "" : " ") + voice.text
+                    voice.clearText()
+                }
+                if let m = voice.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
             }
             coachSection
+            compareSection
         }
         .navigationTitle(shot.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -114,18 +150,49 @@ struct ShotDetailView: View {
         }
     }
 
+    @State private var comparing: ShotRecord?
+    @State private var voice = VoiceNote()
+
+    /// Other shots to compare this one with: same kind of shot and, for machine shots, the same profile.
+    private var comparable: [ShotRecord] {
+        allShots.filter { $0.id != shot.id && $0.source.isScale == shot.source.isScale && (shot.source.isScale || $0.profileName == shot.profileName) }
+            .prefix(20).map { $0 }
+    }
+
+    @ViewBuilder private var compareSection: some View {
+        if !comparable.isEmpty {
+            Section {
+                Menu("Compare with another shot", systemImage: "arrow.left.arrow.right") {
+                    ForEach(comparable) { other in
+                        Button("\(other.name) · \(other.startedAt.formatted(.dateTime.month().day().hour().minute()))") { comparing = other }
+                    }
+                }
+            } footer: {
+                Text("The coach compares the two shots side by side (Caffeine Pro).")
+            }
+            .sheet(item: $comparing) { CompareView(a: shot, b: $0) }
+        }
+    }
+
     @ViewBuilder private var coachSection: some View {
         Section {
             if let summary = shot.analysisSummary {
                 if let score = shot.analysisScore {
-                    LabeledContent("Coach's score", value: "\(score)/10")
+                    LabeledContent("Coach's score", value: "\(score)/10" + (shot.analysisLabel.map { " · \($0)" } ?? ""))
                 }
-                Text(Self.markdown(summary))
+                ShotAnalysisView(shot: shot, summary: summary)
             }
             if let change = shot.suggestionChange {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Next shot: \(change)").font(.headline)
                     if let why = shot.suggestionRationale { Text(why).foregroundStyle(.secondary) }
+                    if let c = shot.suggestionConfidence, !c.isEmpty { Text("Confidence: \(c)").font(.caption).foregroundStyle(.secondary) }
+                    if let k = shot.suggestionVarKey, let after = shot.suggestionAfter {
+                        if let before = shot.suggestionBefore {
+                            Text("\(k): \(before.formatted()) → \(after.formatted())").font(.callout.monospacedDigit())
+                        }
+                        ApplyChangeButton(change: .setVariable(key: k, value: after), profileName: shot.profileName, profileJSON: shot.profileJSON)
+                    }
                 }
             }
             if coach.working.contains(shot.id) {

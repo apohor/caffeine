@@ -13,6 +13,11 @@ final class BeanBag {
     var roastDate: Date?
     var notes: String
     var isActive: Bool
+    /// Put on new shots with this bag, when set.
+    var defaultGrind: String = ""
+    var defaultGrindRPM: Double?
+    /// Finished bags are hidden from the list but their shots keep them.
+    var isArchived: Bool = false
     var createdAt: Date
     @Relationship(deleteRule: .nullify, inverse: \ShotRecord.bean) var shots: [ShotRecord] = []
 

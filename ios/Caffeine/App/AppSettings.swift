@@ -52,6 +52,9 @@ final class AppSettings {
         return URL(string: raw.contains("://") ? raw : "http://\(raw)")
     }
 
+    /// The machine's HTTP API, when an address is set.
+    var machineClient: MachineClient? { machineURL.map { MachineClient(baseURL: $0) } }
+
     /// The coach service's address, from the build (COACH_URL). Empty in builds made without one.
     static var coachURL: URL? {
         guard let s = Bundle.main.object(forInfoDictionaryKey: "CaffeineCoachURL") as? String,

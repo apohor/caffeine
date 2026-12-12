@@ -37,6 +37,7 @@ final class CoachModel {
             let (analysis, q) = try await client.analyze(shot.coachShot, proof: proof)
             shot.analysisModel = analysis.model
             shot.analysisScore = analysis.rating?.score
+            shot.analysisLabel = analysis.rating?.label
             shot.analysisSummary = analysis.summary
             if let q { quota = q }
         } catch {
@@ -54,9 +55,57 @@ final class CoachModel {
             let (s, q) = try await client.coach(shot.coachShot, siblings: siblings.map(\.coachSibling), proof: proof)
             shot.suggestionChange = s.change
             shot.suggestionRationale = s.rationale
+            shot.suggestionVarKey = s.varKey
+            shot.suggestionBefore = s.before
+            shot.suggestionAfter = s.after
+            shot.suggestionConfidence = s.confidence
             if let q { quota = q }
         } catch {
             handle(error)
+        }
+    }
+
+    /// Two shots side by side (Pro). Returns the markdown report.
+    func compare(_ a: ShotRecord, _ b: ShotRecord) async -> String? {
+        guard let client else { message = Self.unavailable; return nil }
+        guard store.isPro else { needsPro = true; return nil }
+        working.insert(a.id)
+        defer { working.remove(a.id) }
+        do {
+            let (c, q) = try await client.compare(a.coachShot, b.coachShot, proof: try await store.proof())
+            if let q { quota = q }
+            return c.markdown
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    /// A short name for a profile's JSON (Pro).
+    func suggestName(profileJSON: Data, currentName: String) async -> CoachAPI.ProfileName? {
+        guard let client else { message = Self.unavailable; return nil }
+        guard store.isPro else { needsPro = true; return nil }
+        do {
+            let (n, q) = try await client.profileName(profileJSON: profileJSON, currentName: currentName, proof: try await store.proof())
+            if let q { quota = q }
+            return n
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    /// A bag's details from text read off its label (Pro). Only the text is sent, not the photo.
+    func readBean(text: String) async -> CoachAPI.ReadBean? {
+        guard let client else { message = Self.unavailable; return nil }
+        guard store.isPro else { needsPro = true; return nil }
+        do {
+            let (b, q) = try await client.readBean(text: text, proof: try await store.proof())
+            if let q { quota = q }
+            return b
+        } catch {
+            handle(error)
+            return nil
         }
     }
 

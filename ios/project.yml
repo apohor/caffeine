@@ -52,6 +52,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Caffeine connects to your Meticulous espresso machine on your Wi-Fi to show and save your shots."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Caffeine listens when you tap the microphone to turn your spoken tasting note into text."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Caffeine turns your spoken tasting note into text on this phone."
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Caffeine connects to your Decent Scale or Bookoo scale to weigh and time your shots."
     info:
       path: Caffeine/Info.plist

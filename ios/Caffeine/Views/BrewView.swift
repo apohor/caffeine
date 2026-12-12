@@ -8,6 +8,9 @@ struct BrewView: View {
     @Environment(MachineFinder.self) private var finder
     @Environment(ScaleManager.self) private var scale
     @Binding var justFinished: ShotRecord?
+    @State private var actionMessage: String?
+    @State private var busyAction: String?
+    @State private var profiles: [ProfileSummary] = []
 
     init(justFinished: Binding<ShotRecord?>) {
         _justFinished = justFinished
@@ -25,6 +28,9 @@ struct BrewView: View {
                 }
             }
             .navigationTitle("Brew")
+            .task(id: machine.state == .connected) {
+                if machine.state == .connected, let c = settings.machineClient { profiles = (try? await c.profiles()) ?? [] }
+            }
             .navigationDestination(for: ShotRecord.self) { ShotDetailView(shot: $0) }
         }
     }
@@ -46,15 +52,17 @@ struct BrewView: View {
                 Label(reason, systemImage: "exclamationmark.triangle")
             case .connected:
                 if let s = machine.status {
-                    LabeledContent("State", value: (s.state ?? "ready").capitalized)
+                    LabeledContent("State", value: MachinePhase.label(for: s.state ?? "idle"))
                     if let p = s.loadedProfile, !p.isEmpty { LabeledContent("Profile", value: p) }
                     HStack {
                         reading(s.sensors.p, "bar")
                         reading(s.sensors.f, "ml/s")
                         reading(s.sensors.w, "g")
+                        reading(s.sensors.g, "g/s")
                         reading(s.sensors.t, "°C")
                     }
                     if !machine.liveSamples.isEmpty { ShotChart(samples: machine.liveSamples) }
+                    controls(for: s)
                 } else {
                     Text("Connected. Waiting for the machine…")
                 }
@@ -63,6 +71,72 @@ struct BrewView: View {
             Text("Meticulous")
         } footer: {
             Text("Shots are saved on this phone when they finish.")
+        }
+    }
+
+    /// Start, stop and the other buttons the web's Live page has, and a quick profile picker.
+    @ViewBuilder private func controls(for s: MachineStatus) -> some View {
+        // The web gates on the machine's own flag: right after a profile load the state is "brewing" but nothing is extracting yet.
+        if s.extracting {
+            HStack {
+                actionButton("Stop", "stop", "stop.fill", prominent: true)
+                actionButton("Continue", "continue", "forward.fill")
+            }
+        } else {
+            HStack {
+                actionButton("Start", "start", "play.fill", prominent: true)
+                actionButton("Tare", "tare", "scalemass")
+                actionButton("Preheat", "preheat", "flame")
+            }
+            HStack {
+                actionButton("Purge", "purge", "drop")
+                actionButton("Home", "home", "arrow.up.to.line")
+                actionButton("Reset", "reset", "arrow.counterclockwise")
+            }
+            if !profiles.isEmpty {
+                Picker("Profile", selection: Binding(get: { loadedID(s) }, set: { id in Task { await load(id) } })) {
+                    Text("Choose…").tag(String?.none)
+                    ForEach(profiles) { Text($0.name).tag(String?.some($0.id)) }
+                }
+            }
+        }
+        if let actionMessage { Text(actionMessage).font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    private func loadedID(_ s: MachineStatus) -> String? {
+        profiles.first { $0.name.caseInsensitiveCompare(s.loadedProfile ?? "") == .orderedSame }?.id
+    }
+
+    private func actionButton(_ title: String, _ action: String, _ icon: String, prominent: Bool = false) -> some View {
+        Button { Task { await run(action) } } label: {
+            Label(title, systemImage: icon).labelStyle(.titleAndIcon).font(.footnote).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(prominent ? .accentColor : .secondary)
+        .disabled(busyAction != nil)
+    }
+
+    private func run(_ action: String) async {
+        guard let client = settings.machineClient else { return }
+        busyAction = action
+        defer { busyAction = nil }
+        do {
+            try await client.action(action)
+            actionMessage = nil
+        } catch {
+            actionMessage = "The machine didn't take \"\(action)\": \(error.localizedDescription)"
+        }
+    }
+
+    private func load(_ id: String?) async {
+        guard let id, let client = settings.machineClient else { return }
+        busyAction = "load"
+        defer { busyAction = nil }
+        do {
+            try await client.load(id: id)
+            actionMessage = nil
+        } catch {
+            actionMessage = "Couldn't load that profile: \(error.localizedDescription)"
         }
     }
 
