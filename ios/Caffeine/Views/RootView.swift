@@ -19,6 +19,8 @@ struct RootView: View {
         TabView {
             BrewView(justFinished: $justFinished)
                 .tabItem { Label("Brew", systemImage: "cup.and.saucer") }
+            ProfilesView()
+                .tabItem { Label("Profiles", systemImage: "slider.horizontal.3") }
             HistoryView()
                 .tabItem { Label("Shots", systemImage: "list.bullet") }
             BeansView()
