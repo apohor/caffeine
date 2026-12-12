@@ -50,6 +50,7 @@ public enum CoachAPI {
         public var taste: Taste?
         public var doseGrams: Double
         public var grind: String
+        public var grindRPM: Double?
         public var rating: Int?
         public var note: String
         public var bean: Bean?
@@ -58,8 +59,9 @@ public enum CoachAPI {
         public var samples: [ShotSample]
 
         public init(id: String, name: String, profileName: String = "", source: ShotSource, taste: Taste? = nil, doseGrams: Double = 0,
-                    grind: String = "", rating: Int? = nil, note: String = "", bean: Bean? = nil, profile: String? = nil,
-                    samples: [ShotSample]) {
+                    grind: String = "", grindRPM: Double? = nil, rating: Int? = nil, note: String = "", bean: Bean? = nil,
+                    profile: String? = nil, samples: [ShotSample]) {
+            self.grindRPM = grindRPM
             self.id = id; self.name = name; self.profileName = profileName; self.source = source; self.taste = taste
             self.doseGrams = doseGrams; self.grind = grind; self.rating = rating; self.note = note; self.bean = bean
             self.profile = profile; self.samples = samples
@@ -69,6 +71,7 @@ public enum CoachAPI {
             case id, name, source, taste, grind, rating, note, bean, profile, samples
             case profileName = "profile_name"
             case doseGrams = "dose_g"
+            case grindRPM = "grind_rpm"
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -80,6 +83,7 @@ public enum CoachAPI {
             try c.encodeIfPresent(taste, forKey: .taste)
             try c.encode(doseGrams, forKey: .doseGrams)
             try c.encode(grind, forKey: .grind)
+            try c.encodeIfPresent(grindRPM, forKey: .grindRPM)
             try c.encodeIfPresent(rating, forKey: .rating)
             try c.encode(note, forKey: .note)
             try c.encodeIfPresent(bean, forKey: .bean)
@@ -161,6 +165,96 @@ public enum CoachAPI {
             case varKey = "var_key"
         }
     }
+
+    public struct Comparison: Codable, Equatable, Sendable {
+        public var model: String
+        /// Markdown.
+        public var markdown: String
+    }
+
+    public struct ProfileName: Codable, Equatable, Sendable {
+        public var name: String
+        public var reason: String
+    }
+
+    /// A bag read from label text (all fields optional on the wire: empty when not found).
+    public struct ReadBean: Codable, Equatable, Sendable {
+        public var name = ""
+        public var roaster = ""
+        public var origin = ""
+        public var process = ""
+        public var roastLevel = ""
+        public var roastDate = ""
+        public var notes = ""
+        public var confidence = 0.0
+
+        enum CodingKeys: String, CodingKey {
+            case name, roaster, origin, process, notes, confidence
+            case roastLevel = "roast_level"
+            case roastDate = "roast_date"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = (try? c.decode(String.self, forKey: .name)) ?? ""
+            roaster = (try? c.decode(String.self, forKey: .roaster)) ?? ""
+            origin = (try? c.decode(String.self, forKey: .origin)) ?? ""
+            process = (try? c.decode(String.self, forKey: .process)) ?? ""
+            roastLevel = (try? c.decode(String.self, forKey: .roastLevel)) ?? ""
+            roastDate = (try? c.decode(String.self, forKey: .roastDate)) ?? ""
+            notes = (try? c.decode(String.self, forKey: .notes)) ?? ""
+            confidence = (try? c.decode(Double.self, forKey: .confidence)) ?? 0
+        }
+    }
+
+    /// The most label text the service takes. It counts Unicode scalars (Go runes), not Swift Characters.
+    public static let maxBeanText = 4000
+
+    /// Clips label text to what the service accepts.
+    public static func clipBeanText(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.unicodeScalars.count > maxBeanText else { return t }
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: t.unicodeScalars.prefix(maxBeanText))
+        return String(out)
+    }
+
+    struct CompareRequest: Encodable {
+        var appTransaction: String
+        var transaction: String?
+        var a: Shot
+        var b: Shot
+        enum CodingKeys: String, CodingKey {
+            case appTransaction = "app_transaction"
+            case transaction, a, b
+        }
+    }
+
+    struct ProfileNameRequest: Encodable {
+        var appTransaction: String
+        var transaction: String?
+        var profile: RawJSON
+        var currentName: String
+        enum CodingKeys: String, CodingKey {
+            case appTransaction = "app_transaction"
+            case transaction, profile
+            case currentName = "current_name"
+        }
+    }
+
+    struct BeanTextRequest: Encodable {
+        var appTransaction: String
+        var transaction: String?
+        var text: String
+        enum CodingKeys: String, CodingKey {
+            case appTransaction = "app_transaction"
+            case transaction, text
+        }
+    }
+
+    struct CompareResponse: Decodable { var comparison: Comparison; var quota: QuotaState? }
+    struct ProfileNameResponse: Decodable { var suggestion: ProfileName; var quota: QuotaState? }
+    struct BeanTextResponse: Decodable { var bean: ReadBean; var quota: QuotaState? }
 
     struct AnalyzeRequest: Encodable {
         var appTransaction: String
@@ -265,6 +359,27 @@ public struct CoachClient: Sendable {
     public func coach(_ shot: CoachAPI.Shot, siblings: [CoachAPI.Sibling], proof: CoachAPI.Proof) async throws -> (CoachAPI.Suggestion, CoachAPI.QuotaState?) {
         let r: CoachAPI.CoachResponse = try await post("v1/coach", body: CoachAPI.CoachRequest(proof: proof, shot: shot, siblings: siblings))
         return (r.suggestion, r.quota)
+    }
+
+    /// Two shots side by side. Pro only.
+    public func compare(_ a: CoachAPI.Shot, _ b: CoachAPI.Shot, proof: CoachAPI.Proof) async throws -> (CoachAPI.Comparison, CoachAPI.QuotaState?) {
+        let r: CoachAPI.CompareResponse = try await post("v1/compare", body: CoachAPI.CompareRequest(
+            appTransaction: proof.appTransaction, transaction: proof.transaction, a: a, b: b))
+        return (r.comparison, r.quota)
+    }
+
+    /// A short name for a machine profile. Pro only.
+    public func profileName(profileJSON: Data, currentName: String, proof: CoachAPI.Proof) async throws -> (CoachAPI.ProfileName, CoachAPI.QuotaState?) {
+        let r: CoachAPI.ProfileNameResponse = try await post("v1/profile-name", body: CoachAPI.ProfileNameRequest(
+            appTransaction: proof.appTransaction, transaction: proof.transaction, profile: RawJSON(profileJSON), currentName: currentName))
+        return (r.suggestion, r.quota)
+    }
+
+    /// A bag's details from text the phone read off its label. Pro only.
+    public func readBean(text: String, proof: CoachAPI.Proof) async throws -> (CoachAPI.ReadBean, CoachAPI.QuotaState?) {
+        let r: CoachAPI.BeanTextResponse = try await post("v1/bean-text", body: CoachAPI.BeanTextRequest(
+            appTransaction: proof.appTransaction, transaction: proof.transaction, text: CoachAPI.clipBeanText(text)))
+        return (r.bean, r.quota)
     }
 
     func post<B: Encodable, R: Decodable>(_ path: String, body: B) async throws -> R {

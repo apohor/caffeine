@@ -17,6 +17,7 @@ final class ShotRecord {
     var samplesData: Data
     var doseGrams: Double
     var grind: String
+    var grindRPM: Double?
     /// The barista's own 1 to 5.
     var rating: Int?
     var tasteRaw: String?
@@ -25,9 +26,14 @@ final class ShotRecord {
 
     var analysisModel: String?
     var analysisScore: Int?
+    var analysisLabel: String?
     var analysisSummary: String?
     var suggestionChange: String?
     var suggestionRationale: String?
+    var suggestionVarKey: String?
+    var suggestionBefore: Double?
+    var suggestionAfter: Double?
+    var suggestionConfidence: String?
 
     init(id: UUID = UUID(), machineID: String? = nil, startedAt: Date, source: ShotSource, name: String, profileName: String = "",
          profileJSON: String? = nil, samples: [ShotSample], doseGrams: Double = 0, grind: String = "", bean: BeanBag? = nil) {
@@ -59,7 +65,7 @@ final class ShotRecord {
     /// The shot as the coach service takes it.
     var coachShot: CoachAPI.Shot {
         CoachAPI.Shot(id: id.uuidString, name: name, profileName: profileName, source: source, taste: taste, doseGrams: doseGrams,
-                      grind: grind, rating: rating, note: note, bean: bean?.coachBean, profile: profileJSON, samples: samples)
+                      grind: grind, grindRPM: grindRPM, rating: rating, note: note, bean: bean?.coachBean, profile: profileJSON, samples: samples)
     }
 
     var coachSibling: CoachAPI.Sibling {

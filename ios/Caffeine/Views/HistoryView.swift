@@ -101,6 +101,15 @@ struct ShotDetailView: View {
                     Text("g")
                 }
                 TextField("Grind setting", text: $shot.grind)
+                HStack {
+                    Text("Grinder speed")
+                    Spacer()
+                    TextField("RPM", value: $shot.grindRPM, format: .number.precision(.fractionLength(0...0)))
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 80)
+                    Text("rpm")
+                }
                 Picker("Beans", selection: $shot.bean) {
                     Text("None").tag(BeanBag?.none)
                     ForEach(beans) { Text($0.name).tag(BeanBag?.some($0)) }
@@ -108,6 +117,7 @@ struct ShotDetailView: View {
                 TextField("Note", text: $shot.note, axis: .vertical)
             }
             coachSection
+            compareSection
         }
         .navigationTitle(shot.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -118,11 +128,34 @@ struct ShotDetailView: View {
         }
     }
 
+    @State private var comparing: ShotRecord?
+
+    /// Other shots to compare this one with: same kind of shot and, for machine shots, the same profile.
+    private var comparable: [ShotRecord] {
+        allShots.filter { $0.id != shot.id && $0.source.isScale == shot.source.isScale && (shot.source.isScale || $0.profileName == shot.profileName) }
+            .prefix(20).map { $0 }
+    }
+
+    @ViewBuilder private var compareSection: some View {
+        if !comparable.isEmpty {
+            Section {
+                Menu("Compare with another shot", systemImage: "arrow.left.arrow.right") {
+                    ForEach(comparable) { other in
+                        Button("\(other.name) · \(other.startedAt.formatted(.dateTime.month().day().hour().minute()))") { comparing = other }
+                    }
+                }
+            } footer: {
+                Text("The coach compares the two shots side by side (Caffeine Pro).")
+            }
+            .sheet(item: $comparing) { CompareView(a: shot, b: $0) }
+        }
+    }
+
     @ViewBuilder private var coachSection: some View {
         Section {
             if let summary = shot.analysisSummary {
                 if let score = shot.analysisScore {
-                    LabeledContent("Coach's score", value: "\(score)/10")
+                    LabeledContent("Coach's score", value: "\(score)/10" + (shot.analysisLabel.map { " · \($0)" } ?? ""))
                 }
                 ShotAnalysisView(shot: shot, summary: summary)
             }
@@ -130,6 +163,13 @@ struct ShotDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Next shot: \(change)").font(.headline)
                     if let why = shot.suggestionRationale { Text(why).foregroundStyle(.secondary) }
+                    if let c = shot.suggestionConfidence, !c.isEmpty { Text("Confidence: \(c)").font(.caption).foregroundStyle(.secondary) }
+                    if let k = shot.suggestionVarKey, let after = shot.suggestionAfter {
+                        if let before = shot.suggestionBefore {
+                            Text("\(k): \(before.formatted()) → \(after.formatted())").font(.callout.monospacedDigit())
+                        }
+                        ApplyChangeButton(change: .setVariable(key: k, value: after), profileName: shot.profileName)
+                    }
                 }
             }
             if coach.working.contains(shot.id) {

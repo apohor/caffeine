@@ -29,10 +29,17 @@ struct ShotSaver {
         let name = shot.profileName.isEmpty ? "Shot" : shot.profileName
         let record = ShotRecord(machineID: mid, startedAt: shot.startedAt, source: .meticulous, name: name, profileName: shot.profileName,
                                 profileJSON: shot.profileJSON, samples: shot.samples, doseGrams: last?.doseGrams ?? settings.defaultDose,
-                                grind: last?.grind ?? "", bean: activeBean)
+                                grind: grindDefault(), bean: activeBean)
+        record.grindRPM = activeBean?.defaultGrindRPM ?? last?.grindRPM
         context.insert(record)
         try? context.save()
         return record
+    }
+
+    /// The active bag's own grind setting, else the last shot's.
+    private func grindDefault() -> String {
+        if let g = activeBean?.defaultGrind, !g.isEmpty { return g }
+        return last?.grind ?? ""
     }
 
     /// Brings in shots the machine pulled while the phone was away (newest 30 it does not have yet).

@@ -5,10 +5,6 @@ import CaffeineKit
 struct ShotAnalysisView: View {
     let shot: ShotRecord
     let summary: String
-    @Environment(AppSettings.self) private var settings
-    @State private var applying: String?
-    @State private var applied: Set<String> = []
-    @State private var message: String?
 
     var body: some View {
         let parsed = ParsedAnalysis(markdown: summary)
@@ -32,7 +28,7 @@ struct ShotAnalysisView: View {
                 ForEach(Array(parsed.recipe.enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(ShotDetailView.markdown(item.body))
-                        if let change = item.change { applyButton(change) }
+                        if let change = item.change { ApplyChangeButton(change: change, profileName: shot.profileName) }
                     }
                 }
             }
@@ -40,44 +36,28 @@ struct ShotAnalysisView: View {
                 Text("Suggestions").font(.subheadline.bold())
                 ForEach(parsed.suggestions, id: \.self) { Text("• ") + Text(ShotDetailView.markdown($0)) }
             }
-            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         } else {
             Text(ShotDetailView.markdown(summary))
         }
     }
+}
 
-    @ViewBuilder private func applyButton(_ change: ProfileChange) -> some View {
-        let key = change.title
-        if applied.contains(key) {
-            Label("Applied to the profile on your machine", systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.green)
-        } else if applying == key {
-            ProgressView()
-        } else {
-            Button(change.title) { Task { await apply(change, key: key) } }
-                .buttonStyle(.bordered)
-                .disabled(settings.machineClient == nil)
+extension ShotAnalysisView {
+    /// The comparison report: its `##` sections as headed paragraphs.
+    @ViewBuilder static func sections(_ markdown: String) -> some View {
+        let blocks = markdown.components(separatedBy: "\n## ").enumerated().map { i, b in
+            i == 0 ? b.replacingOccurrences(of: "## ", with: "", options: .anchored) : b
         }
-    }
-
-    /// Finds the shot's profile on the machine by name, applies the change and saves it back.
-    private func apply(_ change: ProfileChange, key: String) async {
-        guard let client = settings.machineClient else { return }
-        applying = key
-        defer { applying = nil }
-        do {
-            let list = try await client.profiles()
-            guard let found = list.first(where: { $0.name.caseInsensitiveCompare(shot.profileName) == .orderedSame }) else {
-                message = "The profile \"\(shot.profileName)\" isn't on your machine any more."
-                return
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                let lines = block.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                if lines.count == 2 {
+                    Text(String(lines[0])).font(.subheadline.bold())
+                    Text(ShotDetailView.markdown(String(lines[1]).trimmingCharacters(in: .whitespacesAndNewlines)))
+                } else {
+                    Text(ShotDetailView.markdown(block))
+                }
             }
-            let profile = try await client.profile(id: found.id)
-            _ = try await client.save(try profile.applying(change))
-            applied.insert(key)
-            message = "Saved to \"\(found.name)\". Load it from the Profiles tab to use it."
-        } catch let ProfileError.notFound(what) {
-            message = "That profile has no \(what)."
-        } catch {
-            message = "Couldn't change the profile: \(error.localizedDescription)"
         }
     }
 }
