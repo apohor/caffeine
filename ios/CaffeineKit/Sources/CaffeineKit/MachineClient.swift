@@ -84,7 +84,12 @@ public struct MachineClient: Sendable {
     }
 
     func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/v1/\(path)"))
+        // path is already percent-encoded where needed, so build the string directly
+        // (appendingPathComponent would encode the "%" a second time).
+        var base = baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        let target = URL(string: "\(base)/api/v1/\(path)") ?? baseURL.appendingPathComponent("api/v1/\(path)")
+        var req = URLRequest(url: target)
         req.httpMethod = method
         if let body {
             req.httpBody = body
