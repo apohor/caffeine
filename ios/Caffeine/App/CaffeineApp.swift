@@ -7,6 +7,7 @@ struct CaffeineApp: App {
     @State private var machine = MachineConnection()
     @State private var finder = MachineFinder()
     @State private var scale = ScaleManager()
+    @State private var notifications = Notifications()
     @State private var store: ProStore
     @State private var coach: CoachModel
     private let container: ModelContainer
@@ -29,6 +30,7 @@ struct CaffeineApp: App {
                 .environment(machine)
                 .environment(finder)
                 .environment(scale)
+                .environment(notifications)
                 .environment(store)
                 .environment(coach)
         }

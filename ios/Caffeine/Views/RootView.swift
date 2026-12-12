@@ -10,6 +10,7 @@ struct RootView: View {
     @Environment(ScaleManager.self) private var scale
     @Environment(ProStore.self) private var store
     @Environment(CoachModel.self) private var coach
+    @Environment(Notifications.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
     /// The shot just finished, shown right away so the user can rate it.
     @State private var justFinished: ShotRecord?
@@ -29,6 +30,11 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .sheet(isPresented: $coach.needsPro) { PaywallView() }
+        .onChange(of: notifications.preheatRequested) { _, asked in
+            guard asked else { return }
+            notifications.preheatRequested = false
+            Task { try? await settings.machineClient?.action("preheat") }
+        }
         .task { start() }
         .onChange(of: machine.state) { _, state in
             // The machine moved (a new address from the router) or was never set up: look for it again, at most once a minute.
@@ -87,8 +93,12 @@ struct RootView: View {
 
     private func finished(_ record: ShotRecord) {
         justFinished = record
+        if scenePhase != .active { notifications.shotFinished(record.name) }
         if settings.autoAnalyze, coach.isAvailable {
-            Task { await coach.analyze(record) }
+            Task {
+                await coach.analyze(record)
+                if scenePhase != .active, record.analysisSummary != nil { notifications.analysisReady(record.name) }
+            }
         }
     }
 }

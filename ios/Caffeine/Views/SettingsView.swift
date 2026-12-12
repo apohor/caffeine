@@ -60,6 +60,13 @@ struct SettingsView: View {
                     Text("Caffeine finds the machine on your Wi-Fi by itself. The phone talks to it directly. Caffeine works with Meticulous machines and isn't made by Meticulous.")
                 }
 
+                Section {
+                    NavigationLink("Machine settings") { MachineSettingsView() }
+                    NavigationLink("Preheat reminders") { PreheatRemindersView() }
+                } header: {
+                    Text("Meticulous controls")
+                }
+
                 Section("Scale") {
                     NavigationLink("Bluetooth scale") { ScalePickerView() }
                     Stepper(value: $settings.defaultDose, in: 5...30, step: 0.5) {
