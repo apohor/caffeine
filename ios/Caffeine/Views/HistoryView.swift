@@ -120,7 +120,7 @@ struct ShotDetailView: View {
                 if let score = shot.analysisScore {
                     LabeledContent("Coach's score", value: "\(score)/10")
                 }
-                Text(Self.markdown(summary))
+                ShotAnalysisView(shot: shot, summary: summary)
             }
             if let change = shot.suggestionChange {
                 VStack(alignment: .leading, spacing: 4) {
