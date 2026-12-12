@@ -35,7 +35,7 @@ struct RootView: View {
         .onChange(of: notifications.preheatRequested) { _, asked in
             guard asked else { return }
             notifications.preheatRequested = false
-            Task { try? await settings.machineClient?.action("preheat") }
+            Task { try? await settings.send("preheat") }
         }
         .task { start() }
         .onChange(of: machine.state) { _, state in

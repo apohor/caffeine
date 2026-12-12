@@ -18,7 +18,9 @@ struct ShotChart: View {
     private var points: [Point] {
         let thin = downsample(samples, limit: 300)
         var out: [Point] = []
+        let yield = YieldRate.series(thin)
         for (i, s) in thin.enumerated() {
+            out.append(Point(id: i * 4 + 2_000_000, t: s.t, value: yield[i] * 10, series: "Yield (g/s ×10)"))
             out.append(Point(id: i * 3, t: s.t, value: s.w, series: "Weight (g)"))
             if let f = s.f { out.append(Point(id: i * 3 + 1, t: s.t, value: f * 10, series: "Flow (g/s ×10)")) }
             if let p = s.p { out.append(Point(id: i * 3 + 2, t: s.t, value: p * 5, series: "Pressure (bar ×5)")) }

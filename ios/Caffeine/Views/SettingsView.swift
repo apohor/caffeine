@@ -95,7 +95,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    Text("Your shots and beans stay on this phone. Only a shot you ask the coach about is sent, to answer that question.")
+                    Text("Your shots, beans and profiles stay on this phone. Caffeine sends something to its coach service and its AI provider only when you use a coach feature: the shot you ask about (its readings, notes, bag and grind, and the profile it ran), the two shots you compare, a profile you ask it to name, or the words your phone read from a bag label. Photos never leave the phone. The service doesn't store what it receives.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -115,6 +115,7 @@ struct PaywallView: View {
                 Section {
                     feature("Unlimited shot analysis", "sparkles")
                     feature("A coach that tells you what to change next", "arrow.triangle.2.circlepath")
+                    feature("Compare two shots, name your profiles, fill in a bag from its label", "square.on.square")
                     feature("Works with your Meticulous, Decent Scale or Bookoo", "cup.and.saucer")
                 } footer: {
                     Text("Free: 5 analyses a month. Pro has a fair-use limit per day.")

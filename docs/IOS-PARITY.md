@@ -25,9 +25,9 @@ merges). A row marked `-` in `PR` was already present.
 | --- | --- | --- | --- |
 | Machine tile: online, spotty, unreachable, address | partial (Brew shows connection state) | (a) Home dashboard | #6 |
 | Profiles tile with count | missing | (a) | #6 |
-| Shots tile with count and last sync | partial (count; no last-sync time) | (a) | #6 (count), see Open |
+| Shots tile with count and last sync | present (count and last sync) | (a) | #6, #10 |
 | Recent shots (3) with duration, yield, peak | partial (Brew shows only the last shot) | (a) | #6 |
-| Machine status panel: temperature, weight, preheat state, tare, next preheat | partial (readings; no preheat state or next preheat, as iOS has no machine schedule) | (a) | #6 (readings), see Open |
+| Machine status panel: temperature, weight, preheat state, tare, next preheat | present (readings, "Preheating" badge as the web decides it, next preheat reminder) | (a) | #6, #10 |
 | Quick actions: preheat, tare | missing | (a) | #6 |
 
 ### Live (`LivePage`)
@@ -38,10 +38,10 @@ merges). A row marked `-` in `PR` was already present.
 | Pressure, pump flow, weight, temperature tiles | present | | |
 | Yield tile (gravimetric flow, g/s) | partial (decoded, not shown) | (a) | #6 |
 | Phase chip (extracting, purging, ready) and profile time | partial (state text only) | (a) | #6 |
-| Live chart: pressure, pump flow, yield, weight, dashed temperature | partial (`ShotChart` draws weight, flow, pressure) | (a) add temperature line; yield line not built | #6 (temperature), see Open |
+| Live chart: pressure, pump flow, yield, weight, dashed temperature | partial (`ShotChart` draws weight, flow, pressure) | (a) temperature and yield lines (yield worked out from weight, as the machine's gravimetric flow is not stored) | #6, #10 |
 | Loaded profile name | present | | |
 | Pick a profile and load it (the web sends stop, waits 300 ms, loads, retries once after 700 ms on a 409), then start | missing | (a) `profile/load`, `action/start`, same stop-then-load and 409 retry | #6 |
-| Start, Stop, Purge, Tare, Raise (home), Exit | partial (all but Exit; Continue and Reset added) | (a) `action/<name>` | #6, Exit see Open |
+| Start, Stop, Purge, Tare, Raise (home), Exit | present (Exit sends `abort`; Continue and Reset added) | (a) `action/<name>` | #6, #10 |
 | Scale shot recording (Decent Scale, Bookoo) | present (iOS only; web has no scale) | | |
 
 ### Profiles (`ProfilesPage`, `ProfileDetailPage`)
@@ -66,7 +66,7 @@ merges). A row marked `-` in `PR` was already present.
 | --- | --- | --- | --- |
 | List: name, time, duration, yield, peak pressure, sparkline, rating | partial (no sparkline or peak) | (a) | #6 |
 | Delete a shot | present (swipe) | | |
-| Sync history from the machine (`/api/v1/history`), sync status, manual sync | partial (automatic sync on every connect, newest 30 not yet held; no status or manual button) | (a) `history`, a shot within 30 s of a held one counts as the same shot | #6, status see Open |
+| Sync history from the machine (`/api/v1/history`), sync status, manual sync | present (automatic on every connect, plus a "Sync shots" button, a last-sync time and a result line) | (a) `history`, a shot within 30 s of a held one counts as the same shot | #6, #10 |
 | Shot chart: pressure, pump flow, yield, weight, zoom (no temperature on the web) | partial (weight, flow, pressure; no yield, no zoom) | (a) | #6 |
 | Shot summary: samples, duration, peak pressure, peak flow, final weight, profile | partial (no samples count, no peak flow, no profile row) | (a) | #6 |
 | Feedback: rating 1 to 5 | present | | |
@@ -101,8 +101,8 @@ merges). A row marked `-` in `PR` was already present.
 | Machine preferences editor (time zone, time-zone sync, update channel, sounds, heat on boot, auto preheat, heating timeout, auto purge, auto start, stage skipping, partial retraction, 24-hour clock, idle screen, debug options, SSH, hostname, USB mode, telemetry) | missing | (a) `GET/POST settings`, one-key patches as the web does | #6 |
 | Advanced read-only list of other settings | missing | (a) | #6 |
 | Preheat now | missing | (a) `action/preheat` | #6 |
-| Preheat schedules (name, time, weekdays, enabled; last and next trigger) | partial (time, weekdays, enabled; no name, no last or next trigger) | (c) see "Preheat schedules" | #6 |
-| Notifications: shot finished, analysis ready, test notification | partial (finished and ready; no test notification) | (c) see "Notifications" | #6, test see Open |
+| Preheat schedules (name, time, weekdays, enabled; last and next trigger) | present (name, time, weekdays, enabled; last and next time due shown) | (c) see "Preheat schedules" | #6, #10 |
+| Notifications: shot finished, analysis ready, test notification | present (finished, analysis ready, a test reminder button) | (c) see "Notifications" | #6, #10 |
 | AI providers, keys, models, per-feature provider choice | not applicable | difference on purpose, see below | |
 | AI usage and cost ledger | not applicable | difference on purpose, see below | |
 | Machine address and discovery | present (iOS only: the web server has the address in its config) | | |
@@ -118,7 +118,7 @@ by history sync the next time the app opens, without a notification. No APNs key
 
 **Preheat schedules.** The web server does not use a machine schedule endpoint (it runs its own scheduler; the `auto_preheat` setting only holds the boiler at a temperature), and iOS
 cannot run code at a set minute while an app is closed (background tasks run at the system's choice, not on time). Chosen: schedules kept on
-the phone (time, weekdays, enabled; no name yet) that post a repeating local notification at that time with a "Preheat now"
+the phone (name, time, weekdays, enabled) that post a repeating local notification at that time with a "Preheat now"
 action; tapping it opens the app and sends `action/preheat`. If the app is open at the time, the notification shows as a banner and still needs the tap
 (the app does not preheat by itself). The schedule screen explains that the phone cannot start the machine when Caffeine is closed. Not chosen: a background task (unreliable timing, would silently miss mornings), and an always-on server (the thing this
 app avoids).
@@ -160,9 +160,6 @@ Which of these should be free is a plan-limit decision for the owner; this plan 
 - **History sync** (done in #6): `GET /api/v1/history` returns every shot with every point in one body. The app parses it once, keeps the
   newest 30 shots it does not have (by machine id, or a start time within 30 s of one it holds), and downsamples each to 1500 points as the coach upload does. A very long history is
   still read into memory once per sync; a streaming parse is not done.
-- **Not built, deliberately small** (parity gaps left for a later PR): the Exit (abort) control, a yield line on the live and shot charts, Home's
-  last-sync time, a history sync status line and manual sync button, a schedule name with last and next trigger, a test notification.
-  Older shots than the newest 30 trickle in 30 per connect.
 - **Privacy wording** (owner): the new coach endpoints send bean text (never the photo), a profile's JSON and shots to the coach and its AI
   provider. The Settings About text, the paywall feature list and the privacy page are owner-approved text; this change edits none of them.
   Each screen that sends something says so in its own footer.
