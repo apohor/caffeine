@@ -48,10 +48,12 @@ struct ShotRow: View {
             HStack(spacing: 12) {
                 Text(shot.startedAt, format: .dateTime.month().day().hour().minute())
                 Text(String(format: "%.0f s · %.1f g", m.duration, m.finalWeight))
+                if let p = m.peakPressure { Text(String(format: "%.1f bar", p)) }
                 Text(shot.source.displayName)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            Sparkline(samples: shot.samples).frame(height: 22)
         }
     }
 }
@@ -77,8 +79,12 @@ struct ShotDetailView: View {
         @Bindable var coach = coach
         Form {
             Section {
-                ShotChart(samples: shot.samples)
+                ShotChart(samples: shot.samples, zoomable: true)
                 MetricsRow(metrics: shot.metrics, dose: shot.doseGrams)
+                LabeledContent("Peak flow", value: String(format: "%.1f g/s", shot.metrics.peakFlow))
+                if let d = shot.metrics.firstDrip { LabeledContent("First drip", value: String(format: "%.0f s", d)) }
+                LabeledContent("Readings", value: "\(shot.samples.count)")
+                if !shot.profileName.isEmpty { LabeledContent("Profile", value: shot.profileName) }
             }
             Section("Your notes") {
                 TextField("Name", text: $shot.name)

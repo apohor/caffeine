@@ -18,6 +18,8 @@ struct RootView: View {
     var body: some View {
         @Bindable var coach = coach
         TabView {
+            HomeView()
+                .tabItem { Label("Home", systemImage: "house") }
             BrewView(justFinished: $justFinished)
                 .tabItem { Label("Brew", systemImage: "cup.and.saucer") }
             ProfilesView()

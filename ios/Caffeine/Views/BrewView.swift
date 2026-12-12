@@ -58,6 +58,7 @@ struct BrewView: View {
                         reading(s.sensors.p, "bar")
                         reading(s.sensors.f, "ml/s")
                         reading(s.sensors.w, "g")
+                        reading(s.sensors.g, "g/s")
                         reading(s.sensors.t, "°C")
                     }
                     if !machine.liveSamples.isEmpty { ShotChart(samples: machine.liveSamples) }
