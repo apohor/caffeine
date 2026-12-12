@@ -387,3 +387,26 @@ func TestNewEndpointsValidateBeforeChargeAndRefundFailures(t *testing.T) {
 		t.Errorf("501 must not charge: %v left", n)
 	}
 }
+
+// caffeine#8: a resend of a charged request is not charged again, but it calls the model, so it is capped.
+func TestResendingTheSameRequestIsCapped(t *testing.T) {
+	p := &stubProvider{reply: `{"name":"Monarch","confidence":0.9}`}
+	s := newFullServer(t, p)
+	req := BeanTextRequest{Proof: proReq(t), Text: "ONYX Monarch Colombia"}
+	for i := 0; i <= MaxRepeats; i++ {
+		if rec, _ := post(t, s, "/v1/bean-text", req); rec.Code != http.StatusOK {
+			t.Fatalf("call %d: %d", i+1, rec.Code)
+		}
+	}
+	rec, out := post(t, s, "/v1/bean-text", req)
+	if rec.Code != http.StatusPaymentRequired || out["reason"] != "pro_daily_cap" {
+		t.Fatalf("past the cap: %d %s", rec.Code, rec.Body)
+	}
+	if got := p.calls.Load(); got != int32(MaxRepeats+1) {
+		t.Fatalf("model calls = %d, want %d (the refused resend must not reach the model)", got, MaxRepeats+1)
+	}
+	// Other text is a new request and still works.
+	if rec, _ := post(t, s, "/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: "other bag"}); rec.Code != http.StatusOK {
+		t.Fatalf("new request: %d", rec.Code)
+	}
+}
