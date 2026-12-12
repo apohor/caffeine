@@ -97,7 +97,7 @@ final class StubURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        Self.seen.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+        Self.seen.append("\(request.httpMethod ?? "") \(request.url.map { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? "" } ?? "")")
         let (code, data) = Self.handler?(request) ?? (500, Data())
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!,
                             cacheStoragePolicy: .notAllowed)
@@ -124,7 +124,7 @@ final class MachineClientTests: XCTestCase {
         XCTAssertEqual(list.map(\.id), ["a"])
         let p = try await c.profile(id: "a b")
         XCTAssertEqual(p.name, "Londinium")
-        XCTAssertEqual(StubURLProtocol.seen, ["GET /api/v1/profile/list", "GET /api/v1/profile/get/a b"])
+        XCTAssertEqual(StubURLProtocol.seen, ["GET /api/v1/profile/list", "GET /api/v1/profile/get/a%20b"])
     }
 
     func testSaveSendsJSON() async throws {
