@@ -118,7 +118,7 @@ by history sync the next time the app opens, without a notification. No APNs key
 
 **Preheat schedules.** The web server does not use a machine schedule endpoint (it runs its own scheduler; the `auto_preheat` setting only holds the boiler at a temperature), and iOS
 cannot run code at a set minute while an app is closed (background tasks run at the system's choice, not on time). Chosen: schedules kept on
-the phone (same fields as the web: name, time, weekdays, enabled) that post a repeating local notification at that time with a "Preheat now"
+the phone (time, weekdays, enabled; no name yet) that post a repeating local notification at that time with a "Preheat now"
 action; tapping it opens the app and sends `action/preheat`. If the app is open at the time, the notification shows as a banner and still needs the tap
 (the app does not preheat by itself). The schedule screen explains that the phone cannot start the machine when Caffeine is closed. Not chosen: a background task (unreliable timing, would silently miss mornings), and an always-on server (the thing this
 app avoids).
@@ -158,7 +158,7 @@ Which of these should be free is a plan-limit decision for the owner; this plan 
 ## Open
 
 - **History sync** (done in #6): `GET /api/v1/history` returns every shot with every point in one body. The app parses it once, keeps the
-  newest 30 shots it does not have by machine id, and downsamples each to 1500 points as the coach upload does. A very long history is
+  newest 30 shots it does not have (by machine id, or a start time within 30 s of one it holds), and downsamples each to 1500 points as the coach upload does. A very long history is
   still read into memory once per sync; a streaming parse is not done.
 - **Not built, deliberately small** (parity gaps left for a later PR): the Exit (abort) control, a yield line on the live and shot charts, Home's
   last-sync time, a history sync status line and manual sync button, a schedule name with last and next trigger, a test notification.

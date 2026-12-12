@@ -29,7 +29,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
 
     func refreshStatus() async {
         let s = await center.notificationSettings()
-        authorized = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
+        // nil = never asked, so the first finished shot can ask.
+        authorized = s.authorizationStatus == .notDetermined ? nil : (s.authorizationStatus == .authorized || s.authorizationStatus == .provisional)
     }
 
     @discardableResult
