@@ -14,8 +14,11 @@ account: each request carries Apple-signed proof, which the service checks offli
 | `POST /v1/status` | proof | `{pro, pro_until, free_per_month, free_left, pro_left_today}` |
 | `POST /v1/analyze` | proof and `shot` | `{analysis, quota}`. Free tier or Pro. |
 | `POST /v1/coach` | proof, `shot`, `siblings` (up to 5 recent shots) | `{suggestion, quota}`. Pro only. |
+| `POST /v1/compare` | proof, `a` and `b` (shots as for analyze, each with its `rating` and `note`) | `{comparison: {model, created_at, markdown}, quota}`. Pro only. The same pair is charged once, in either order. |
+| `POST /v1/profile-name` | proof, `profile` (the machine's profile JSON), `current_name` | `{suggestion: {model, name, reason}, quota}`. Pro only. |
+| `POST /v1/bean-text` | proof, `text` (up to 4000 characters the phone read off a bag; the photo stays on the phone) | `{bean: {name, roaster, origin, process, roast_level, roast_date, notes, confidence}, model, quota}`. Pro only. |
 
-Errors: `401 {"error":"unverified"}`, `402 {"error":"quota","reason":"free_used"|"pro_required"|"pro_daily_cap"}`, `400` for a bad
+`501 {"error":"not_available"}` is a service built without that helper. Errors: `401 {"error":"unverified"}`, `402 {"error":"quota","reason":"free_used"|"pro_required"|"pro_daily_cap"}`, `400` for a bad
 shot, `503` when the AI provider is busy, `502` otherwise. A failed model call is not counted, and asking again about the same shot in
 the same period is not counted twice.
 

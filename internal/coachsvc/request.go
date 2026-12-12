@@ -14,6 +14,7 @@ const (
 	MaxSamples     = 3000
 	MaxProfileSize = 64 << 10
 	MaxSiblings    = 5
+	MaxBeanText    = 4000
 	maxText        = 500
 )
 
@@ -74,6 +75,26 @@ type CoachRequest struct {
 	Proof
 	Shot     Shot             `json:"shot"`
 	Siblings []ai.ShotSummary `json:"siblings"`
+}
+
+// CompareRequest is POST /v1/compare: two shots, side by side. Each carries its own rating and note.
+type CompareRequest struct {
+	Proof
+	A Shot `json:"a"`
+	B Shot `json:"b"`
+}
+
+// ProfileNameRequest is POST /v1/profile-name.
+type ProfileNameRequest struct {
+	Proof
+	Profile     json.RawMessage `json:"profile"`
+	CurrentName string          `json:"current_name"`
+}
+
+// BeanTextRequest is POST /v1/bean-text: text the phone recognised on a bag.
+type BeanTextRequest struct {
+	Proof
+	Text string `json:"text"`
 }
 
 var errBadShot = errors.New("bad shot")

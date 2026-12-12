@@ -218,3 +218,115 @@ func TestScaleSourceDropsPressureAndProfile(t *testing.T) {
 		t.Fatalf("machine shot lost its profile")
 	}
 }
+
+func proReq(t *testing.T) Proof {
+	return Proof{AppTransaction: appTx(t, "A"), Transaction: proTx(t, now.Add(time.Hour))}
+}
+
+func newFullServer(t *testing.T, p ai.Provider) *Server {
+	t.Helper()
+	q, err := OpenQuota(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q.Close() })
+	s, err := New(Config{
+		Verifier:   fakeVerifier{},
+		Policy:     appstore.Policy{BundleID: bundle, Environment: appstore.EnvSandbox, Products: map[string]bool{"pro.monthly": true}},
+		Analyzer:   ai.NewAnalyzer(p),
+		Coach:      ai.NewCoach(p),
+		Comparator: ai.NewComparator(p),
+		Namer:      ai.NewNamer(p),
+		BeanText:   ai.NewBeanTextReader(p),
+		Quota:      q, FreePerMonth: 2, ProPerDay: 3,
+		Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestNewEndpointsNeedPro(t *testing.T) {
+	s := newFullServer(t, &stubProvider{reply: "x"})
+	free := Proof{AppTransaction: appTx(t, "A")}
+	for path, body := range map[string]any{
+		"/v1/compare":      CompareRequest{Proof: free, A: scaleShot("a"), B: scaleShot("b")},
+		"/v1/profile-name": ProfileNameRequest{Proof: free, Profile: json.RawMessage(`{"name":"x"}`)},
+		"/v1/bean-text":    BeanTextRequest{Proof: free, Text: "ONYX Monarch"},
+	} {
+		rec, out := post(t, s, path, body)
+		if rec.Code != http.StatusPaymentRequired || out["reason"] != "pro_required" {
+			t.Errorf("%s: want 402 pro_required, got %d %v", path, rec.Code, out)
+		}
+	}
+	rec, _ := post(t, s, "/v1/compare", CompareRequest{Proof: Proof{AppTransaction: "bad"}, A: scaleShot("a"), B: scaleShot("b")})
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("bad proof: %d", rec.Code)
+	}
+}
+
+func TestCompareProfileNameAndBeanText(t *testing.T) {
+	p := &stubProvider{reply: "## Headline\nB ran longer."}
+	s := newFullServer(t, p)
+	rec, out := post(t, s, "/v1/compare", CompareRequest{Proof: proReq(t), A: scaleShot("a"), B: scaleShot("b")})
+	cmp, _ := out["comparison"].(map[string]any)
+	if rec.Code != http.StatusOK || cmp == nil || !strings.Contains(cmp["markdown"].(string), "Headline") {
+		t.Fatalf("compare: %d %s", rec.Code, rec.Body)
+	}
+	// The same pair the other way round is not charged again.
+	rec, _ = post(t, s, "/v1/compare", CompareRequest{Proof: proReq(t), A: scaleShot("b"), B: scaleShot("a")})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("swapped pair: %d", rec.Code)
+	}
+	_, st := post(t, s, "/v1/status", proReq(t))
+	if st["pro_left_today"].(float64) != 2 {
+		t.Fatalf("one charge expected, status %v", st)
+	}
+	// The same shot twice, or a bad shot, is refused before any charge.
+	rec, _ = post(t, s, "/v1/compare", CompareRequest{Proof: proReq(t), A: scaleShot("a"), B: scaleShot("a")})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("same shot: %d", rec.Code)
+	}
+
+	p.reply = `{"name":"Steady 9-Bar Ramp","reason":"Holds 9 bar."}`
+	rec, out = post(t, s, "/v1/profile-name", ProfileNameRequest{Proof: proReq(t), Profile: json.RawMessage(`{"name":"p1"}`), CurrentName: "p1"})
+	sug, _ := out["suggestion"].(map[string]any)
+	if rec.Code != http.StatusOK || sug["name"] != "Steady 9-Bar Ramp" {
+		t.Fatalf("profile-name: %d %s", rec.Code, rec.Body)
+	}
+	rec, _ = post(t, s, "/v1/profile-name", ProfileNameRequest{Proof: proReq(t), Profile: json.RawMessage(`not json`)})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad profile: %d", rec.Code)
+	}
+
+	p.reply = "```json\n" + `{"name":"Monarch","roaster":"Onyx","origin":"Colombia","roast_date":"2026-12-01","confidence":1.7}` + "\n```"
+	rec, out = post(t, s, "/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: "ONYX\nMonarch\nColombia"})
+	bean, _ := out["bean"].(map[string]any)
+	if rec.Code != http.StatusOK || bean["roaster"] != "Onyx" || bean["confidence"].(float64) != 1 {
+		t.Fatalf("bean-text: %d %s", rec.Code, rec.Body)
+	}
+	rec, _ = post(t, s, "/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: "   "})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty text: %d", rec.Code)
+	}
+}
+
+func TestNewEndpointsRefundOnModelFailureAndAbsentHelper(t *testing.T) {
+	p := &stubProvider{err: errors.New("boom")}
+	s := newFullServer(t, p)
+	rec, _ := post(t, s, "/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: "x"})
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("model failure: %d", rec.Code)
+	}
+	_, st := post(t, s, "/v1/status", proReq(t))
+	if st["pro_left_today"].(float64) != 3 {
+		t.Fatalf("failed call must be refunded: %v", st)
+	}
+	// A server built without the helpers answers 501 and charges nothing.
+	plain := newServer(t, &stubProvider{reply: "x"})
+	rec, _ = post(t, plain, "/v1/compare", CompareRequest{Proof: proReq(t), A: scaleShot("a"), B: scaleShot("b")})
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("absent helper: %d", rec.Code)
+	}
+}
