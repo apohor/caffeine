@@ -76,8 +76,8 @@ struct BrewView: View {
 
     /// Start, stop and the other buttons the web's Live page has, and a quick profile picker.
     @ViewBuilder private func controls(for s: MachineStatus) -> some View {
-        let phase = MachinePhase(state: s.state)
-        if phase == .extracting {
+        // The web gates on the machine's own flag: right after a profile load the state is "brewing" but nothing is extracting yet.
+        if s.extracting {
             HStack {
                 actionButton("Stop", "stop", "stop.fill", prominent: true)
                 actionButton("Continue", "continue", "forward.fill")

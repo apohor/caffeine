@@ -28,7 +28,7 @@ struct ShotAnalysisView: View {
                 ForEach(Array(parsed.recipe.enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(ShotDetailView.markdown(item.body))
-                        if let change = item.change { ApplyChangeButton(change: change, profileName: shot.profileName) }
+                        if let change = item.change { ApplyChangeButton(change: change, profileName: shot.profileName, profileJSON: shot.profileJSON) }
                     }
                 }
             }

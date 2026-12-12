@@ -5,6 +5,7 @@ import CaffeineKit
 struct ApplyChangeButton: View {
     let change: ProfileChange
     let profileName: String
+    var profileJSON: String? = nil
     @Environment(AppSettings.self) private var settings
     @State private var working = false
     @State private var done = false
@@ -25,13 +26,23 @@ struct ApplyChangeButton: View {
         }
     }
 
+    static func profileID(in json: String?) -> String? {
+        guard let data = json?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let id = o["id"] as? String, !id.isEmpty else { return nil }
+        return id
+    }
+
     private func apply() async {
         guard let client = settings.machineClient else { return }
         working = true
         defer { working = false }
         do {
             let list = try await client.profiles()
-            guard let found = list.first(where: { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }) else {
+            // Names are not unique: use the profile the shot ran when we have its id.
+            let wantID = Self.profileID(in: profileJSON)
+            let match = wantID.flatMap { id in list.first { $0.id == id } }
+                ?? list.first { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }
+            guard let found = match else {
                 message = "The profile \"\(profileName)\" isn't on your machine any more."
                 return
             }

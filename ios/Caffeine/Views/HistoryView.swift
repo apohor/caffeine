@@ -191,7 +191,7 @@ struct ShotDetailView: View {
                         if let before = shot.suggestionBefore {
                             Text("\(k): \(before.formatted()) → \(after.formatted())").font(.callout.monospacedDigit())
                         }
-                        ApplyChangeButton(change: .setVariable(key: k, value: after), profileName: shot.profileName)
+                        ApplyChangeButton(change: .setVariable(key: k, value: after), profileName: shot.profileName, profileJSON: shot.profileJSON)
                     }
                 }
             }

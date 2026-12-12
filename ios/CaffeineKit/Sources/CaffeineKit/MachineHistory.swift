@@ -14,13 +14,18 @@ public enum MachineHistory {
     /// The most points kept per shot. The machine logs several per second; a chart and the coach don't need more.
     public static let maxSamples = 1500
 
+    /// Two records closer than this (seconds) are the same extraction (the server merges them the same way).
+    public static let sameShotWindow: Double = 30
+
     /// Reads the history payload and returns the newest `limit` shots whose id is not in `known`, newest first.
     /// The machine sends every shot with every point in one blob, so this works on the parsed tree once and drops what it does not keep.
-    public static func parse(_ data: Data, known: Set<String> = [], limit: Int = 30) throws -> [HistoryShot] {
+    public static func parse(_ data: Data, known: Set<String> = [], knownTimes: [Date] = [], limit: Int = 30) throws -> [HistoryShot] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rows = root["history"] as? [[String: Any]] else { throw MachineClient.Failure.badResponse }
         let fresh = rows.compactMap { row -> (Double, [String: Any])? in
             guard let id = row["id"] as? String, !id.isEmpty, !known.contains(id), let t = (row["time"] as? NSNumber)?.doubleValue else { return nil }
+            // The live socket id is not the history id for the same shot: a shot within 30 s of one we hold is that shot.
+            if knownTimes.contains(where: { abs($0.timeIntervalSince1970 - t) <= sameShotWindow }) { return nil }
             return (t, row)
         }
         .sorted { $0.0 > $1.0 }

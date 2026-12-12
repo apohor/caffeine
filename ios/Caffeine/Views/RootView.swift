@@ -95,6 +95,8 @@ struct RootView: View {
 
     private func finished(_ record: ShotRecord) {
         justFinished = record
+        // Ask once, the first time a shot ends, so the two notifications can ever show.
+        if notifications.authorized == nil { Task { await notifications.requestAccess() } }
         if scenePhase != .active { notifications.shotFinished(record.name) }
         if settings.autoAnalyze, coach.isAvailable {
             Task {

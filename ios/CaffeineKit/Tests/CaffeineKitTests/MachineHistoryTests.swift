@@ -41,4 +41,12 @@ final class MachineHistoryTests: XCTestCase {
         XCTAssertEqual(d.last?.t, 4999)
         XCTAssertEqual(MachineHistory.downsample(Array(s.prefix(10)), to: 1500).count, 10)
     }
+
+    func testShotWithinThirtySecondsOfAKnownOneIsTheSameShot() throws {
+        let data = Data(#"{"history":[\#(row("a", time: 1000)),\#(row("b", time: 2000)),\#(row("c", time: 3000))]}"#.utf8)
+        // The phone recorded b live under another id, 12 s off; a is 1000 s away and stays.
+        let held = [Date(timeIntervalSince1970: 2012), Date(timeIntervalSince1970: 2995)]
+        XCTAssertEqual(try MachineHistory.parse(data, knownTimes: held).map(\.id), ["a"])
+        XCTAssertEqual(try MachineHistory.parse(data, knownTimes: [Date(timeIntervalSince1970: 2031)]).map(\.id), ["c", "b", "a"])
+    }
 }
