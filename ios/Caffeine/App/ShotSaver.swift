@@ -50,16 +50,24 @@ struct ShotSaver {
     /// Imported shots carry no dose or bag, as the phone did not see them.
     @discardableResult
     func syncHistory(from client: MachineClient) async -> Int {
-        guard let data = try? await client.historyData() else { return 0 }
+        guard let data = try? await client.historyData() else {
+            settings.historySyncMessage = "Couldn't read the machine's history."
+            return 0
+        }
         let all = (try? context.fetch(FetchDescriptor<ShotRecord>())) ?? []
         let known = Set(all.compactMap(\.machineID))
         let times = all.filter { $0.machineID != nil }.map(\.startedAt)
-        guard let shots = try? MachineHistory.parse(data, known: known, knownTimes: times) else { return 0 }
+        guard let shots = try? MachineHistory.parse(data, known: known, knownTimes: times) else {
+            settings.historySyncMessage = "The machine's history wasn't in a form the app reads."
+            return 0
+        }
         for h in shots {
             context.insert(ShotRecord(machineID: h.id, startedAt: h.startedAt, source: .meticulous, name: h.name, profileName: h.profileName,
                                       profileJSON: h.profileJSON, samples: h.samples, doseGrams: settings.defaultDose))
         }
         try? context.save()
+        settings.lastHistorySync = Date()
+        settings.historySyncMessage = shots.isEmpty ? "Up to date." : "Added \(shots.count) shot\(shots.count == 1 ? "" : "s") from the machine."
         return shots.count
     }
 

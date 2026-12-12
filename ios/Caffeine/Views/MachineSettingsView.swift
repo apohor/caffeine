@@ -91,6 +91,7 @@ struct MachineSettingsView: View {
 struct PreheatRemindersView: View {
     @Environment(Notifications.self) private var notifications
     @State private var editing: PreheatSchedule?
+    @State private var testSent: String?
 
     var body: some View {
         List {
@@ -99,8 +100,14 @@ struct PreheatRemindersView: View {
                     Button { editing = s } label: {
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(String(format: "%02d:%02d", s.hour, s.minute)).font(.title3.monospacedDigit())
-                                Text(s.daysText).font(.caption).foregroundStyle(.secondary)
+                                Text(s.displayName).font(.headline)
+                                Text(String(format: "%02d:%02d", s.hour, s.minute) + " · " + s.daysText).font(.subheadline.monospacedDigit())
+                                if let next = s.nextTrigger(after: Date()) {
+                                    Text("Next: ") .font(.caption).foregroundStyle(.secondary) + Text(next, format: .dateTime.weekday(.abbreviated).hour().minute()).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let last = s.lastTrigger(before: Date()) {
+                                    Text("Last: ").font(.caption).foregroundStyle(.secondary) + Text(last, format: .dateTime.weekday(.abbreviated).hour().minute()).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
                             if !s.enabled { Text("Off").foregroundStyle(.secondary) }
@@ -111,6 +118,12 @@ struct PreheatRemindersView: View {
                 .onDelete { idx in for i in idx { notifications.remove(notifications.schedules[i]) } }
             } footer: {
                 Text("An iPhone app can't start your machine in the background, so a reminder is a notification: tap Preheat now and Caffeine sends the command when it opens. Your machine keeps its own auto-preheat setting, which works without the phone.")
+            }
+            Section {
+                Button { Task { testSent = await notifications.sendTest() ? "Sent. It arrives in a few seconds; leave the app to see it. A test does not preheat the machine." : "Notifications are off for Caffeine." } } label: {
+                    Label("Send a test reminder", systemImage: "bell.badge")
+                }
+                if let testSent { Text(testSent).font(.footnote).foregroundStyle(.secondary) }
             }
             if notifications.authorized == false {
                 Section { Text("Notifications are off for Caffeine. Turn them on in the Settings app to get reminders.").foregroundStyle(.secondary) }
@@ -151,6 +164,7 @@ struct PreheatEditView: View {
     var body: some View {
         NavigationStack {
             Form {
+                TextField("Name (optional)", text: $schedule.name)
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
                 Section("Days") {
                     ForEach(1...7, id: \.self) { d in

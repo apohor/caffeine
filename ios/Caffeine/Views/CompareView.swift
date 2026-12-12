@@ -29,7 +29,7 @@ struct CompareView: View {
                 } header: {
                     Text("\(a.name) (A) and \(b.name) (B)")
                 }
-                Section("Coach") {
+                Section {
                     if let report {
                         ShotAnalysisView.sections(report)
                     } else if asking {
@@ -37,6 +37,10 @@ struct CompareView: View {
                     } else {
                         Button("Ask the coach to compare", systemImage: "sparkles") { Task { await ask() } }
                     }
+                } header: {
+                    Text("Coach")
+                } footer: {
+                    Text("Comparing sends both shots in full (readings, notes, rating, taste, dose, grind, bag and profile) to Caffeine's coach service and its AI provider (Caffeine Pro). The service doesn't store them.")
                 }
             }
             .navigationTitle("Compare")

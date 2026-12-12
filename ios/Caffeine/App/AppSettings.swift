@@ -19,6 +19,12 @@ final class AppSettings {
     /// Ask the coach about every new shot automatically (uses the free allowance).
     var autoAnalyze: Bool { didSet { defaults.set(autoAnalyze, forKey: "autoAnalyze") } }
 
+    /// When the app last read the machine's history, and what that did. The message is for the screen only.
+    var lastHistorySync: Date? { didSet { defaults.set(lastHistorySync, forKey: "lastHistorySync") } }
+    var historySyncMessage: String?
+    /// When the app last sent "preheat" (the machine itself does not say), for the Preheating badge.
+    var lastPreheatSent: Date? { didSet { defaults.set(lastPreheatSent, forKey: "lastPreheatSent") } }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         // Empty: not set up yet, so the app searches the Wi-Fi for the machine (see MachineFinder).
@@ -29,6 +35,8 @@ final class AppSettings {
         let dose = defaults.double(forKey: "defaultDose")
         defaultDose = dose > 0 ? dose : 18
         autoAnalyze = defaults.bool(forKey: "autoAnalyze")
+        lastHistorySync = defaults.object(forKey: "lastHistorySync") as? Date
+        lastPreheatSent = defaults.object(forKey: "lastPreheatSent") as? Date
     }
 
     /// Whether the app may look for the machine by itself and replace the address: nothing set, the old default "meticulous.local"
@@ -50,6 +58,13 @@ final class AppSettings {
         let raw = machineAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         return URL(string: raw.contains("://") ? raw : "http://\(raw)")
+    }
+
+    /// Sends a machine command and remembers a preheat for the badge.
+    @MainActor func send(_ action: String) async throws {
+        guard let client = machineClient else { return }
+        try await client.action(action)
+        if action == "preheat" { lastPreheatSent = Date() }
     }
 
     /// The machine's HTTP API, when an address is set.

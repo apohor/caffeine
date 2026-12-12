@@ -90,8 +90,9 @@ struct BrewView: View {
             }
             HStack {
                 actionButton("Purge", "purge", "drop")
-                actionButton("Home", "home", "arrow.up.to.line")
+                actionButton("Raise", "home", "arrow.up.to.line")
                 actionButton("Reset", "reset", "arrow.counterclockwise")
+                actionButton("Exit", "abort", "xmark.circle")
             }
             if !profiles.isEmpty {
                 Picker("Profile", selection: Binding(get: { loadedID(s) }, set: { id in Task { await load(id) } })) {
@@ -117,11 +118,10 @@ struct BrewView: View {
     }
 
     private func run(_ action: String) async {
-        guard let client = settings.machineClient else { return }
         busyAction = action
         defer { busyAction = nil }
         do {
-            try await client.action(action)
+            try await settings.send(action)
             actionMessage = nil
         } catch {
             actionMessage = "The machine didn't take \"\(action)\": \(error.localizedDescription)"

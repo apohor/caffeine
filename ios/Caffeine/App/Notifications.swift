@@ -40,6 +40,24 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         return ok
     }
 
+    /// The soonest reminder across all schedules.
+    func nextPreheat(after date: Date = Date()) -> Date? {
+        schedules.compactMap { $0.nextTrigger(after: date) }.min()
+    }
+
+    /// A notification a few seconds from now, so the user can see how reminders look and that they are allowed.
+    func sendTest() async -> Bool {
+        if authorized != true { _ = await requestAccess() }
+        guard authorized == true else { return false }
+        let content = UNMutableNotificationContent()
+        // No PREHEAT category: tapping a test must not heat the machine.
+        content.title = "Test reminder"
+        content.body = "Notifications work. Real reminders have a Preheat now button."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+        return (try? await center.add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: trigger))) != nil
+    }
+
     func save(_ schedule: PreheatSchedule) {
         if let i = schedules.firstIndex(where: { $0.id == schedule.id }) { schedules[i] = schedule } else { schedules.append(schedule) }
         persist()
