@@ -71,10 +71,6 @@ struct ProfilesView: View {
     }
 }
 
-extension ProfileSummary: Hashable {
-    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
-}
-
 struct ProfileRow: View {
     let profile: ProfileSummary
     let client: MachineClient?

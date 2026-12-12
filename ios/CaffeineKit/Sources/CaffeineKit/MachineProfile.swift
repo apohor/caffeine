@@ -53,7 +53,7 @@ extension JSONValue {
 }
 
 /// A profile as the machine lists it.
-public struct ProfileSummary: Decodable, Equatable, Identifiable, Sendable {
+public struct ProfileSummary: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var author: String?
