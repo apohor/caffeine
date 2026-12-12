@@ -330,3 +330,60 @@ func TestNewEndpointsRefundOnModelFailureAndAbsentHelper(t *testing.T) {
 		t.Fatalf("absent helper: %d", rec.Code)
 	}
 }
+
+func TestNewEndpointsValidateBeforeChargeAndRefundFailures(t *testing.T) {
+	left := func(s *Server) float64 {
+		_, st := post(t, s, "/v1/status", proReq(t))
+		return st["pro_left_today"].(float64)
+	}
+	s := newFullServer(t, &stubProvider{reply: "x"})
+	big := strings.Repeat("あ", MaxBeanText+1)
+	huge := json.RawMessage(`"` + strings.Repeat("a", MaxProfileSize) + `"`)
+	for name, c := range map[string]struct {
+		path string
+		body any
+	}{
+		"text over limit":    {"/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: big}},
+		"profile over limit": {"/v1/profile-name", ProfileNameRequest{Proof: proReq(t), Profile: huge}},
+		"empty profile":      {"/v1/profile-name", ProfileNameRequest{Proof: proReq(t)}},
+		"bad shot":           {"/v1/compare", CompareRequest{Proof: proReq(t), A: Shot{ID: "a"}, B: scaleShot("b")}},
+	} {
+		if rec, _ := post(t, s, c.path, c.body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d", name, rec.Code)
+		}
+	}
+	// Exactly the limit, counted in characters not bytes, is accepted.
+	ok := strings.Repeat("あ", MaxBeanText)
+	if rec, _ := post(t, newFullServer(t, &stubProvider{reply: `{"name":"n"}`}), "/v1/bean-text", BeanTextRequest{Proof: proReq(t), Text: ok}); rec.Code != http.StatusOK {
+		t.Errorf("limit text: %d", rec.Code)
+	}
+	if n := left(s); n != 3 {
+		t.Errorf("validation failures must not be charged: %v left", n)
+	}
+
+	failing := newFullServer(t, &stubProvider{err: errors.New("boom")})
+	for path, body := range map[string]any{
+		"/v1/compare":      CompareRequest{Proof: proReq(t), A: scaleShot("a"), B: scaleShot("b")},
+		"/v1/profile-name": ProfileNameRequest{Proof: proReq(t), Profile: json.RawMessage(`{"name":"x"}`)},
+	} {
+		if rec, _ := post(t, failing, path, body); rec.Code != http.StatusBadGateway {
+			t.Errorf("%s: model failure gave %d", path, rec.Code)
+		}
+	}
+	if n := left(failing); n != 3 {
+		t.Errorf("model failures must be refunded: %v left", n)
+	}
+
+	plain := newServer(t, &stubProvider{reply: "x"})
+	for path, body := range map[string]any{
+		"/v1/profile-name": ProfileNameRequest{Proof: proReq(t), Profile: json.RawMessage(`{"name":"x"}`)},
+		"/v1/bean-text":    BeanTextRequest{Proof: proReq(t), Text: "x"},
+	} {
+		if rec, _ := post(t, plain, path, body); rec.Code != http.StatusNotImplemented {
+			t.Errorf("%s: want 501, got %d", path, rec.Code)
+		}
+	}
+	if n := left(plain); n != 3 {
+		t.Errorf("501 must not charge: %v left", n)
+	}
+}

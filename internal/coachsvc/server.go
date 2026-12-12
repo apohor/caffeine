@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/apohor/caffeine/internal/ai"
 	"github.com/apohor/caffeine/internal/appstore"
@@ -302,7 +303,7 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 	if ids[0] > ids[1] {
 		ids[0], ids[1] = ids[1], ids[0]
 	}
-	c, refund, ok := s.pro(w, r, req.Proof, featCompare, ids[0]+"|"+ids[1])
+	c, refund, ok := s.pro(w, r, req.Proof, featCompare, ids[0]+"\x00"+ids[1])
 	if !ok {
 		return
 	}
@@ -331,7 +332,7 @@ func (s *Server) handleProfileName(w http.ResponseWriter, r *http.Request) {
 		notAvailable(w)
 		return
 	}
-	if len(req.Profile) == 0 || len(req.Profile) > MaxProfileSize || !json.Valid(req.Profile) {
+	if len(req.Profile) == 0 || string(req.Profile) == "null" || len(req.Profile) > MaxProfileSize || !json.Valid(req.Profile) {
 		s.fail(w, http.StatusBadRequest, "bad_profile", errBadShot)
 		return
 	}
@@ -364,7 +365,7 @@ func (s *Server) handleBeanText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := strings.TrimSpace(req.Text)
-	if text == "" || len(text) > MaxBeanText {
+	if text == "" || utf8.RuneCountInString(text) > MaxBeanText {
 		s.fail(w, http.StatusBadRequest, "bad_text", errBadShot)
 		return
 	}
