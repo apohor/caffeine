@@ -387,3 +387,48 @@ func TestNewEndpointsValidateBeforeChargeAndRefundFailures(t *testing.T) {
 		t.Errorf("501 must not charge: %v left", n)
 	}
 }
+
+// caffeine#8: a resend of a charged request is free three times, then costs allowance like a new call, so model calls stay bounded.
+func TestResendsPastTheFreeOnesAreCharged(t *testing.T) {
+	p := &stubProvider{reply: `{"name":"Monarch","confidence":0.9}`}
+	s := newFullServer(t, p)
+	req := BeanTextRequest{Proof: proReq(t), Text: "ONYX Monarch Colombia"}
+	for i := 0; i <= MaxRepeats; i++ {
+		if rec, _ := post(t, s, "/v1/bean-text", req); rec.Code != http.StatusOK {
+			t.Fatalf("call %d: %d", i+1, rec.Code)
+		}
+	}
+	_, st := post(t, s, "/v1/status", proReq(t))
+	left := st["pro_left_today"].(float64)
+	if rec, _ := post(t, s, "/v1/bean-text", req); rec.Code != http.StatusOK {
+		t.Fatalf("charged resend: %d", rec.Code)
+	}
+	_, st = post(t, s, "/v1/status", proReq(t))
+	if st["pro_left_today"].(float64) != left-1 {
+		t.Fatalf("a resend past the free ones must cost one call: left %v -> %v", left, st["pro_left_today"])
+	}
+}
+
+// The free tier: "Analyze again" on one shot ends in free_used, never in more model calls than the allowance pays for.
+func TestFreeTierResendsAreBoundedByTheMonth(t *testing.T) {
+	p := &stubProvider{reply: "## Headline\nok"}
+	s := newServer(t, p)
+	req := AnalyzeRequest{Proof: Proof{AppTransaction: appTx(t, "free-app")}, Shot: scaleShot("same")}
+	var calls int
+	for ; calls < 50; calls++ {
+		rec, out := post(t, s, "/v1/analyze", req)
+		if rec.Code == http.StatusPaymentRequired {
+			if out["reason"] != "free_used" {
+				t.Fatalf("reason = %v", out["reason"])
+			}
+			break
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("call %d: %d %s", calls+1, rec.Code, rec.Body)
+		}
+	}
+	// The test server allows 2 free analyses a month: 1 charge + 3 free resends + 1 charged resend = 5 model calls, then 402.
+	if got := p.calls.Load(); got != 5 {
+		t.Fatalf("model calls = %d for one shot, want 5", got)
+	}
+}

@@ -18,9 +18,10 @@ account: each request carries Apple-signed proof, which the service checks offli
 | `POST /v1/profile-name` | proof, `profile` (the machine's profile JSON), `current_name` | `{suggestion: {model, created_at, name, reason}, quota}`. Pro only. |
 | `POST /v1/bean-text` | proof, `text` (up to 4000 characters the phone read off a bag; the photo stays on the phone) | `{bean: {name, roaster, origin, process, roast_level, roast_date, notes, confidence}, model, quota}`. Pro only. |
 
-`501 {"error":"not_available"}` is a service built without that helper. Errors: `401 {"error":"unverified"}`, `402 {"error":"quota","reason":"free_used"|"pro_required"|"pro_daily_cap"}`, `400` for a bad
-shot, `503` when the AI provider is busy, `502` otherwise. A failed model call is not counted, and asking again about the same shot in
-the same period is not counted twice.
+`501 {"error":"not_available"}` is a service built without that helper. Errors: `401 {"error":"unverified"}`, `402 {"error":"quota","reason":"free_used"|"pro_required"|"pro_daily_cap"}`, `400` (`bad_shot`, `bad_profile`, `bad_text`) for a bad
+request, `503` when the AI provider is busy, `502` otherwise. A failed model call is not counted, and asking again about the same shot in
+the same period is not counted twice. A resend still calls the model, so each charged request may be sent again 3 times in its period for free (retries, "analyze again");
+every resend after that is charged like a new call, and when the allowance is spent it gets the normal `402`.
 
 A `shot` is `{id, name, profile_name, source, taste, dose_g, grind, rating, note, bean, profile, samples}` where `source` is
 `meticulous`, `decent_scale` or `bookoo` and each sample is `{t, w, f, p, temp}` (seconds, grams, g/s, bar, °C). Scale shots are analyzed
