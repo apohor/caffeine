@@ -36,6 +36,10 @@ struct RootView: View {
             if let last = finder.lastSearch, Date().timeIntervalSince(last) < 60 { return }
             Task { await discoverMachine() }
         }
+        .onChange(of: machine.state) { _, state in
+            guard state == .connected, let client = settings.machineClient else { return }
+            Task { await ShotSaver(context: context, settings: settings).syncHistory(from: client) }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, let url = settings.machineURL else { return }
             switch machine.state {

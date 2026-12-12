@@ -4,6 +4,7 @@ import CaffeineKit
 
 struct HistoryView: View {
     @Environment(\.modelContext) private var context
+    @Environment(AppSettings.self) private var settings
     @Query(sort: \ShotRecord.startedAt, order: .reverse) private var shots: [ShotRecord]
 
     var body: some View {
@@ -25,6 +26,9 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("Shots")
+            .refreshable {
+                if let client = settings.machineClient { await ShotSaver(context: context, settings: settings).syncHistory(from: client) }
+            }
             .navigationDestination(for: ShotRecord.self) { ShotDetailView(shot: $0) }
         }
     }

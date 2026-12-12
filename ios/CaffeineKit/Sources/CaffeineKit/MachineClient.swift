@@ -60,6 +60,11 @@ public struct MachineClient: Sendable {
         _ = try await send("GET", "action/\(Self.escape(name))")
     }
 
+    /// The raw history blob (every shot, every point); read it with MachineHistory.parse.
+    public func historyData() async throws -> Data {
+        try await send("GET", "history")
+    }
+
     public func settings() async throws -> [String: JSONValue] {
         (try await decode(try await send("GET", "settings")) as JSONValue).objectValue ?? [:]
     }

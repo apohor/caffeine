@@ -35,6 +35,22 @@ struct ShotSaver {
         return record
     }
 
+    /// Brings in shots the machine pulled while the phone was away (newest 30 it does not have yet).
+    /// Imported shots carry no dose or bag, as the phone did not see them.
+    @discardableResult
+    func syncHistory(from client: MachineClient) async -> Int {
+        guard let data = try? await client.historyData() else { return 0 }
+        let all = (try? context.fetch(FetchDescriptor<ShotRecord>())) ?? []
+        let known = Set(all.compactMap(\.machineID))
+        guard let shots = try? MachineHistory.parse(data, known: known) else { return 0 }
+        for h in shots {
+            context.insert(ShotRecord(machineID: h.id, startedAt: h.startedAt, source: .meticulous, name: h.name, profileName: h.profileName,
+                                      profileJSON: h.profileJSON, samples: h.samples, doseGrams: settings.defaultDose))
+        }
+        try? context.save()
+        return shots.count
+    }
+
     @discardableResult
     func save(scaleShot samples: [ShotSample], source: ShotSource, startedAt: Date) -> ShotRecord {
         let lastScale = last
