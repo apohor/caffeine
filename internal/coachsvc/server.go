@@ -11,7 +11,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/apohor/caffeine/internal/ai"
 	"github.com/apohor/caffeine/internal/appstore"
@@ -28,7 +30,11 @@ type Config struct {
 	Policy   appstore.Policy
 	Analyzer *ai.Analyzer
 	Coach    *ai.Coach
-	Quota    *Quota
+	// Comparator, Namer and BeanText are optional: an endpoint whose helper is nil answers 501.
+	Comparator *ai.Comparator
+	Namer      *ai.Namer
+	BeanText   *ai.BeanTextReader
+	Quota      *Quota
 	// FreePerMonth is how many analyses an app install gets each month without Pro. 0 turns the free tier off.
 	FreePerMonth int
 	// ProPerDay is the fair-use cap on AI calls per subscriber per day.
@@ -64,6 +70,9 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("POST /v1/status", s.handleStatus)
 	s.mux.HandleFunc("POST /v1/analyze", s.handleAnalyze)
 	s.mux.HandleFunc("POST /v1/coach", s.handleCoach)
+	s.mux.HandleFunc("POST /v1/compare", s.handleCompare)
+	s.mux.HandleFunc("POST /v1/profile-name", s.handleProfileName)
+	s.mux.HandleFunc("POST /v1/bean-text", s.handleBeanText)
 	return s, nil
 }
 
@@ -89,6 +98,9 @@ type caller struct {
 const (
 	featAnalyze = "analyze"
 	featCoach   = "coach"
+	featCompare = "compare"
+	featName    = "profile-name"
+	featBean    = "bean-text"
 )
 
 // identify checks the request's proof. A missing or bad subscription transaction is not an error: the caller is then free tier.
@@ -250,6 +262,130 @@ func (s *Server) handleCoach(w http.ResponseWriter, r *http.Request) {
 	}
 	st, _ := s.state(r.Context(), c)
 	writeJSON(w, http.StatusOK, map[string]any{"suggestion": sug, "quota": st})
+}
+
+// pro runs the shared steps of a Pro-only call: check the proof, then charge the daily allowance. ok is false when it already answered.
+func (s *Server) pro(w http.ResponseWriter, r *http.Request, p Proof, feature, key string) (c caller, refund func(), ok bool) {
+	c, err := s.identify(p)
+	if err != nil {
+		s.unauthorized(w, err)
+		return c, nil, false
+	}
+	refund, reason, err := s.reserve(r.Context(), c, feature, key)
+	if err != nil {
+		s.quotaError(w, r, c, reason, err)
+		return c, nil, false
+	}
+	return c, refund, true
+}
+
+func notAvailable(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "not_available"})
+}
+
+func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
+	var req CompareRequest
+	if !s.decode(w, r, &req) {
+		return
+	}
+	if s.cfg.Comparator == nil {
+		notAvailable(w)
+		return
+	}
+	a, errA := req.A.toInput()
+	b, errB := req.B.toInput()
+	if errA != nil || errB != nil || req.A.ID == req.B.ID {
+		s.fail(w, http.StatusBadRequest, "bad_shot", errBadShot)
+		return
+	}
+	// The pair is one charge whichever way round it is asked.
+	ids := []string{req.A.ID, req.B.ID}
+	if ids[0] > ids[1] {
+		ids[0], ids[1] = ids[1], ids[0]
+	}
+	c, refund, ok := s.pro(w, r, req.Proof, featCompare, ids[0]+"\x00"+ids[1])
+	if !ok {
+		return
+	}
+	res, err := s.cfg.Comparator.Compare(r.Context(), ai.CompareInput{A: a, B: b, ARating: req.A.Rating, BRating: req.B.Rating,
+		ANote: clip(req.A.Note), BNote: clip(req.B.Note)})
+	var u ai.CallUsage
+	if res != nil {
+		u = res.Usage
+	}
+	s.record(r.Context(), s.cfg.Comparator.ModelName(), featCompare, u, err)
+	if err != nil {
+		refund()
+		s.modelError(w, err)
+		return
+	}
+	st, _ := s.state(r.Context(), c)
+	writeJSON(w, http.StatusOK, map[string]any{"comparison": res, "quota": st})
+}
+
+func (s *Server) handleProfileName(w http.ResponseWriter, r *http.Request) {
+	var req ProfileNameRequest
+	if !s.decode(w, r, &req) {
+		return
+	}
+	if s.cfg.Namer == nil {
+		notAvailable(w)
+		return
+	}
+	if len(req.Profile) == 0 || string(req.Profile) == "null" || len(req.Profile) > MaxProfileSize || !json.Valid(req.Profile) {
+		s.fail(w, http.StatusBadRequest, "bad_profile", errBadShot)
+		return
+	}
+	c, refund, ok := s.pro(w, r, req.Proof, featName, string(req.Profile))
+	if !ok {
+		return
+	}
+	res, err := s.cfg.Namer.Suggest(r.Context(), ai.ProfileNameInput{Profile: req.Profile, CurrentName: clip(req.CurrentName)})
+	var u ai.CallUsage
+	if res != nil {
+		u = res.Usage
+	}
+	s.record(r.Context(), s.cfg.Namer.ModelName(), featName, u, err)
+	if err != nil {
+		refund()
+		s.modelError(w, err)
+		return
+	}
+	st, _ := s.state(r.Context(), c)
+	writeJSON(w, http.StatusOK, map[string]any{"suggestion": res, "quota": st})
+}
+
+func (s *Server) handleBeanText(w http.ResponseWriter, r *http.Request) {
+	var req BeanTextRequest
+	if !s.decode(w, r, &req) {
+		return
+	}
+	if s.cfg.BeanText == nil {
+		notAvailable(w)
+		return
+	}
+	text := strings.TrimSpace(req.Text)
+	if text == "" || utf8.RuneCountInString(text) > MaxBeanText {
+		s.fail(w, http.StatusBadRequest, "bad_text", errBadShot)
+		return
+	}
+	c, refund, ok := s.pro(w, r, req.Proof, featBean, text)
+	if !ok {
+		return
+	}
+	res, err := s.cfg.BeanText.Read(r.Context(), text)
+	var u ai.CallUsage
+	if res != nil {
+		u = res.Usage
+	}
+	s.record(r.Context(), s.cfg.BeanText.ModelName(), featBean, u, err)
+	if err != nil {
+		refund()
+		s.modelError(w, err)
+		return
+	}
+	st, _ := s.state(r.Context(), c)
+	writeJSON(w, http.StatusOK, map[string]any{"bean": res.Bean, "model": res.Model, "quota": st})
 }
 
 func usageOf(a *ai.Analysis) ai.CallUsage {
