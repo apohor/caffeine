@@ -37,7 +37,7 @@ final class CoachNewEndpointsTests: XCTestCase {
 
     func testResponsesDecode() throws {
         let c: CoachAPI.CompareResponse = try CoachClient.decode(status: 200, data: Data(
-            ##"{"comparison":{"model":"m","created_at":"2026-12-12T00:00:00Z","markdown":"## Headline"},"quota":{"pro":true,"free_per_month":5,"free_left":5}}"##.utf8))
+            ###"{"comparison":{"model":"m","created_at":"2026-12-12T00:00:00Z","markdown":"## Headline"},"quota":{"pro":true,"free_per_month":5,"free_left":5}}"###.utf8))
         XCTAssertEqual(c.comparison.markdown, "## Headline")
         let n: CoachAPI.ProfileNameResponse = try CoachClient.decode(status: 200, data: Data(
             #"{"suggestion":{"model":"m","name":"Steady Ramp","reason":"9 bar"}}"#.utf8))
