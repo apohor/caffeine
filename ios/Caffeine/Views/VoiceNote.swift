@@ -54,6 +54,8 @@ final class VoiceNote {
         }
     }
 
+    func clearText() { text = "" }
+
     func stop() {
         guard listening else { return }
         listening = false

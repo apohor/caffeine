@@ -119,12 +119,16 @@ struct ShotDetailView: View {
                     Button(voice.listening ? "Stop" : "Dictate a note", systemImage: voice.listening ? "stop.circle.fill" : "mic") {
                         if voice.listening {
                             voice.stop()
-                            if !voice.text.isEmpty { shot.note += (shot.note.isEmpty ? "" : " ") + voice.text }
                         } else {
                             Task { await voice.start() }
                         }
                     }
                     if voice.listening { Text(voice.text).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                EmptyView().onChange(of: voice.listening) { was, now in
+                    guard was, !now, !voice.text.isEmpty else { return }
+                    shot.note += (shot.note.isEmpty ? "" : " ") + voice.text
+                    voice.clearText()
                 }
                 if let m = voice.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
             }
