@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestRepeatsAreCappedAndRefundable(t *testing.T) {
+func TestResendsAreFreeThenChargedAndRefundable(t *testing.T) {
 	q, err := OpenQuota(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -18,33 +18,47 @@ func TestRepeatsAreCappedAndRefundable(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	win := Window(now, true)
-	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", 5, now); err != nil {
+	const limit = 3
+	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", limit, now); err != nil {
 		t.Fatal(err)
 	}
 	var refunds []func()
 	for i := 0; i < MaxRepeats; i++ {
-		r, err := q.Reserve(ctx, "who", win, "analyze", "shot", 5, now)
+		r, err := q.Reserve(ctx, "who", win, "analyze", "shot", limit, now)
 		if err != nil {
-			t.Fatalf("repeat %d refused: %v", i+1, err)
+			t.Fatalf("free resend %d refused: %v", i+1, err)
 		}
 		refunds = append(refunds, r)
 	}
-	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", 5, now); !errors.Is(err, ErrRepeatCap) || !errors.Is(err, ErrQuotaUsed) {
-		t.Fatalf("repeat past the cap: err = %v, want ErrRepeatCap (wrapping ErrQuotaUsed)", err)
-	}
 	if n, _ := q.Used(ctx, "who", win); n != 1 {
-		t.Fatalf("repeats were charged: used = %d, want 1", n)
+		t.Fatalf("free resends were charged: used = %d, want 1", n)
 	}
-	// A failed model call gives its resend back.
+	// The next resends cost allowance like new calls: 1 + 2 = limit, then refused with the real reason.
+	var paid []func()
+	for i := 0; i < 2; i++ {
+		r, err := q.Reserve(ctx, "who", win, "analyze", "shot", limit, now)
+		if err != nil {
+			t.Fatalf("charged resend %d: %v", i+1, err)
+		}
+		paid = append(paid, r)
+	}
+	if n, _ := q.Used(ctx, "who", win); n != 3 {
+		t.Fatalf("used = %d, want 3", n)
+	}
+	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", limit, now); !errors.Is(err, ErrQuotaUsed) {
+		t.Fatalf("past the allowance: err = %v, want ErrQuotaUsed", err)
+	}
+	// A failed model call gives the charge back, and a free resend back too.
+	paid[1]()
 	refunds[0]()
-	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", 5, now); err != nil {
-		t.Fatalf("refunded repeat not usable: %v", err)
+	if n, _ := q.Used(ctx, "who", win); n != 2 {
+		t.Fatalf("after refund used = %d, want 2", n)
 	}
-	// Another shot and another window are unaffected.
-	if _, err := q.Reserve(ctx, "who", win, "analyze", "other", 5, now); err != nil {
-		t.Fatal(err)
+	if _, err := q.Reserve(ctx, "who", win, "analyze", "shot", limit, now); err != nil {
+		t.Fatalf("refunded free resend not usable: %v", err)
 	}
-	if _, err := q.Reserve(ctx, "who", Window(now.AddDate(0, 0, 1), true), "analyze", "shot", 5, now.AddDate(0, 0, 1)); err != nil {
+	// Another day is a new window.
+	if _, err := q.Reserve(ctx, "who", Window(now.AddDate(0, 0, 1), true), "analyze", "shot", limit, now.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
 }
