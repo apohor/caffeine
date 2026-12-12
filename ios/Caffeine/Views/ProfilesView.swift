@@ -133,6 +133,9 @@ struct ProfileImportView: View {
     @State private var error: String?
     @State private var saving = false
     @State private var pickFile = false
+    @State private var suggestion: CoachAPI.ProfileName?
+    @State private var suggesting = false
+    @Environment(CoachModel.self) private var coach
     var onSaved: () -> Void
 
     var body: some View {
@@ -148,6 +151,21 @@ struct ProfileImportView: View {
                     Button("Open a file", systemImage: "folder") { pickFile = true }
                 } footer: {
                     Text("Paste a Meticulous profile (exported from the machine or shared by someone). It's saved as a new profile; anything already on the machine stays.")
+                }
+                if coach.isAvailable {
+                    Section {
+                        if let suggestion {
+                            Text(suggestion.name).font(.headline)
+                            Text(suggestion.reason).font(.footnote).foregroundStyle(.secondary)
+                        } else if suggesting {
+                            HStack { ProgressView(); Text("Asking the coach…") }
+                        } else {
+                            Button("Suggest a name", systemImage: "sparkles") { Task { await suggest() } }
+                                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    } footer: {
+                        Text("The coach reads the profile and proposes a short name (Caffeine Pro). The profile is sent to Caffeine's coach service and its AI provider.")
+                    }
                 }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
             }
@@ -169,6 +187,13 @@ struct ProfileImportView: View {
         }
     }
 
+    private func suggest() async {
+        guard let profile = try? MachineProfile.imported(from: text) else { error = "That isn't a profile yet."; return }
+        suggesting = true
+        defer { suggesting = false }
+        suggestion = await coach.suggestName(profileJSON: Data(profile.json.jsonString().utf8), currentName: profile.name)
+    }
+
     private func save() async {
         error = nil
         guard let client = settings.machineClient else { error = "Set up your machine first."; return }
@@ -185,7 +210,7 @@ struct ProfileImportView: View {
         saving = true
         defer { saving = false }
         do {
-            try await client.save(profile)
+            try await client.save(suggestion.map { profile.renamed($0.name) } ?? profile)
             onSaved()
             dismiss()
         } catch {

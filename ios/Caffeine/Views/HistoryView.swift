@@ -115,6 +115,18 @@ struct ShotDetailView: View {
                     ForEach(beans) { Text($0.name).tag(BeanBag?.some($0)) }
                 }
                 TextField("Note", text: $shot.note, axis: .vertical)
+                HStack {
+                    Button(voice.listening ? "Stop" : "Dictate a note", systemImage: voice.listening ? "stop.circle.fill" : "mic") {
+                        if voice.listening {
+                            voice.stop()
+                            if !voice.text.isEmpty { shot.note += (shot.note.isEmpty ? "" : " ") + voice.text }
+                        } else {
+                            Task { await voice.start() }
+                        }
+                    }
+                    if voice.listening { Text(voice.text).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                if let m = voice.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
             }
             coachSection
             compareSection
@@ -129,6 +141,7 @@ struct ShotDetailView: View {
     }
 
     @State private var comparing: ShotRecord?
+    @State private var voice = VoiceNote()
 
     /// Other shots to compare this one with: same kind of shot and, for machine shots, the same profile.
     private var comparable: [ShotRecord] {
